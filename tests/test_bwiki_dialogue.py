@@ -337,13 +337,24 @@ class BwikiDialogueTest(unittest.TestCase):
             bwiki.write(root / 'public/content/entry--chapter.json', result)
             manifest['targetFiles'] = []
             bwiki.write(manifest_file, manifest)
+            prior_path = root / 'public/bwiki-provenance.json'
+            prior = json.loads(prior_path.read_bytes())
+            orphan = copy.deepcopy(prior['chapters']['content/entry--chapter.json'][0])
+            orphan.update(page='回归', revision=77364)
+            prior['chapters']['content/legacy--chapter.json'] = [orphan]
+            prior['sources'].pop('回归@77364', None)
+            bwiki.write(prior_path, prior)
             with patch.object(bwiki, 'story_segments', side_effect=AssertionError('Completed content reparsed')):
                 bwiki.align(root, raw, plan_file, manifest_file)
             result = json.loads((root / 'public/content/entry--chapter.json').read_bytes())
             self.assertEqual(result['bwiki']['cachedRows'], 6)
             self.assertEqual({row['id']: row['missionId'] for row in result['rows']}, source_ownership)
+            audit = json.loads(prior_path.read_bytes())
+            self.assertNotIn('回归@77364', audit['sources'])
+            self.assertIn({'file': 'content/legacy--chapter.json', 'missionId': orphan['missionId'],
+                           'page': '回归', 'revision': 77364, 'segment': orphan['segment'],
+                           'reason': '과거 BWIKI 출처 해시 미보존 · 원문 재확인 대기'}, audit['review'])
             manifest.pop('targetFiles')
-            prior_path = root / 'public/bwiki-provenance.json'
             prior = json.loads(prior_path.read_bytes())
             for chunk in prior['chapters']['content/entry--chapter.json']:
                 chunk['missionId'] = 'quest-11'

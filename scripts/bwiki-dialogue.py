@@ -1048,6 +1048,17 @@ def align(root, raw, plan_path, manifest_path, previous_root=None):
     write(search_file, search)
     publications.append('public/content/search-index.json')
     used_sources = {f"{chunk['page']}@{chunk['revision']}" for chunks in chapters.values() for chunk in chunks}
+    available_sources = {key: source_records[key] for key in sorted(used_sources) if key in source_records}
+    for file, chunks in chapters.items():
+        for chunk in chunks:
+            source_key = f"{chunk['page']}@{chunk['revision']}"
+            if source_key in source_records:
+                continue
+            missing_source = {'file': file, 'missionId': chunk['missionId'], 'page': chunk['page'],
+                              'revision': chunk['revision'], 'segment': chunk.get('segment'),
+                              'reason': '과거 BWIKI 출처 해시 미보존 · 원문 재확인 대기'}
+            if missing_source not in review:
+                review.append(missing_source)
     mission_catalog = {}
     catalog_file = root / 'src/data/trailblaze.json'
     if catalog_file.exists():
@@ -1063,7 +1074,7 @@ def align(root, raw, plan_path, manifest_path, previous_root=None):
                                  'evidence': 'Full official Chinese strings, speakers and Korean strings remain hashed; ambiguous IDs are excluded.'},
               'inputs': input_hashes, 'totals': dict(totals), 'chapters': chapters, 'missionCatalog': mission_catalog, 'missionOrder': mission_sequences, 'review': review,
               'translationReviews': translation_registry,
-              'sources': {key: source_records[key] for key in sorted(used_sources)}, 'imports': previous.get('imports', {}),
+              'sources': available_sources, 'imports': previous.get('imports', {}),
               'pages': [{**{key: value for key, value in page.items() if key != 'file'},
                          **({'sourceUrl': 'https://wiki.biligame.com/sr/' + quote(page['pageTitle']) + '?oldid=' + str(page['revision']),
                              'historyUrl': 'https://wiki.biligame.com/sr/' + quote(page['pageTitle']) + '?action=history'} if page['status'] == 'available' else {})}
