@@ -1,5 +1,5 @@
 import { sha256, fetchPlaylist } from './video-order.mjs';
-import { REPOSITORY } from './upstream-content.mjs';
+import { REPOSITORY, latestReleasedCommit } from './upstream-content.mjs';
 import { CHANNEL_ID, parseVideos } from './youtube-feed.mjs';
 
 export const WATCH_URL = 'https://moleculargastronomy1.github.io/hsrArchive/content-watch.json';
@@ -259,16 +259,9 @@ export async function checkSources(
   if (previous.configHash !== configFingerprint(config))
     return { changed: true, checks: { sources: 'changed' } };
   try {
-    const latest = await fetchJson(
-      `https://api.github.com/repos/${REPOSITORY}/commits/main`,
-      fetcher,
-      headers,
+    const latest = await latestReleasedCommit((endpoint) =>
+      fetchJson(`https://api.github.com/repos/${REPOSITORY}/${endpoint}`, fetcher, headers),
     );
-    if (
-      !/^[a-f0-9]{40}$/.test(latest.sha ?? '') ||
-      !/^OSPRODWin\d+\.\d+\.\d+/.test(latest.commit?.message ?? '')
-    )
-      throw new Error('Unidentified release');
     checks.upstream = latest.sha === previous.upstreamCommit ? 'unchanged' : 'changed';
   } catch {
     checks.upstream = 'unavailable';

@@ -46,13 +46,32 @@ export function localizedFiles(entries, language = 'KR') {
 
 export const koreanFiles = (entries) => localizedFiles(entries, 'KR');
 
+// Repository maintenance commits can follow a release. Follow main's first
+// parents so every file is still pinned to an explicitly identified release.
+export async function latestReleasedCommit(api) {
+  let entry = await api('commits/main');
+  let expected;
+  const seen = new Set();
+  for (let depth = 0; depth < 100; depth++) {
+    if (
+      !/^[a-f0-9]{40}$/.test(entry?.sha ?? '') ||
+      (expected && entry.sha !== expected) ||
+      seen.has(entry.sha) ||
+      typeof entry.commit?.message !== 'string'
+    )
+      throw new Error('Invalid upstream commit history');
+    if (/^OSPRODWin\d+\.\d+\.\d+/.test(entry.commit.message)) return entry;
+    seen.add(entry.sha);
+    const parent = entry.parents?.[0]?.sha;
+    if (depth === 99 || !/^[a-f0-9]{40}$/.test(parent ?? '')) break;
+    expected = parent;
+    entry = await api(`commits/${parent}`);
+  }
+  throw new Error('No identified release in recent upstream main history');
+}
+
 export async function resolveUpstream(api) {
-  const latest = await api('commits/main');
-  if (
-    !/^[a-f0-9]{40}$/.test(latest.sha) ||
-    !/^OSPRODWin\d+\.\d+\.\d+/.test(latest.commit?.message ?? '')
-  )
-    throw new Error('Upstream main is not an identified release snapshot');
+  const latest = await latestReleasedCommit(api);
   const commit = latest.sha;
   const [textmap, root] = await Promise.all([
     api(`contents/TextMap?ref=${commit}`),

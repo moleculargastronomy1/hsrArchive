@@ -5,6 +5,7 @@ import { parseContentUpdateStatus } from '../src/lib/content-update.ts';
 import {
   gitBlob,
   koreanFiles,
+  latestReleasedCommit,
   localizedFiles,
   resolveUpstream,
   REQUIRED_TABLES,
@@ -57,6 +58,44 @@ test('upstream discovery pins all file lists to one release commit and uses the 
   assert.ok(!requested.some((endpoint) => endpoint.includes('contents/ExcelOutput')));
   await assert.rejects(
     resolveUpstream(async () => ({ sha, commit: { message: 'unidentified update' } })),
+  );
+});
+
+test('maintenance commits resolve to the nearest first-parent release and pin its files', async () => {
+  const head = 'b'.repeat(40);
+  const middle = 'c'.repeat(40);
+  const requested: string[] = [];
+  const api = async (endpoint: string) => {
+    requested.push(endpoint);
+    if (endpoint === 'commits/main')
+      return { sha: head, commit: { message: 'Add .gitattributes' }, parents: [{ sha: middle }] };
+    if (endpoint === `commits/${middle}`)
+      return { sha: middle, commit: { message: 'Update README' }, parents: [{ sha }] };
+    if (endpoint === `commits/${sha}`) return { sha, commit: { message: 'OSPRODWin4.7.0_TEST' } };
+    if (endpoint === `contents/TextMap?ref=${sha}`)
+      return ['KR', 'EN', 'CHS', 'JP'].map((language) => ({
+        name: `TextMap${language}.json`,
+        type: 'file',
+        sha,
+      }));
+    if (endpoint === `git/trees/${sha}`)
+      return { tree: [{ path: 'ExcelOutput', type: 'tree', sha: head }] };
+    if (endpoint === `git/trees/${head}`)
+      return { tree: REQUIRED_TABLES.map((path) => ({ path, type: 'blob', sha })) };
+    throw new Error('Unexpected endpoint: ' + endpoint);
+  };
+  const plan = await resolveUpstream(api);
+  assert.equal(plan.commit, sha);
+  assert.equal(plan.version, 'OSPRODWin4.7.0_TEST');
+  assert.ok(requested.includes(`contents/TextMap?ref=${sha}`));
+  assert.ok(!requested.includes(`contents/TextMap?ref=${head}`));
+  await assert.rejects(
+    latestReleasedCommit(async (endpoint: string) =>
+      endpoint === 'commits/main'
+        ? { sha: head, commit: { message: 'maintenance' }, parents: [{ sha: middle }] }
+        : { sha, commit: { message: 'OSPRODWin4.7.0' } },
+    ),
+    /Invalid upstream commit history/,
   );
 });
 

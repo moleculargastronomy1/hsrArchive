@@ -232,6 +232,32 @@ test('unchanged source metadata skips full processing; release changes trigger w
   assert.equal(requests, 1);
 });
 
+test('upstream maintenance commits do not trigger a release update', async () => {
+  const head = 'b'.repeat(40);
+  const requested: string[] = [];
+  const result = await checkSources(snapshot(), config, {
+    fetcher: async (input) => {
+      const url = new URL(input);
+      if (url.hostname === 'api.github.com') {
+        requested.push(url.pathname);
+        if (url.pathname.endsWith('/commits/main'))
+          return json({
+            sha: head,
+            commit: { message: 'Add .gitattributes' },
+            parents: [{ sha: commit }],
+          });
+        if (url.pathname.endsWith('/commits/' + commit))
+          return json({ sha: commit, commit: { message: 'OSPRODWin4.7.0' } });
+        throw new Error('Unexpected commit');
+      }
+      return fetcher(input);
+    },
+  });
+  assert.equal(result.checks.upstream, 'unchanged');
+  assert.equal(result.changed, false);
+  assert.equal(requested.length, 2);
+});
+
 test('YouTube-only retries preserve the last successful BWIKI watch revisions', () => {
   const previous = snapshot();
   const next = makeSnapshot({
