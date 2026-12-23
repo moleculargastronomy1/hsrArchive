@@ -882,12 +882,6 @@ export default function App() {
               열차 아카이브는 개인 프로젝트로 공식 서비스가 아니며, 모든 데이터의 권리와 저작권은
               HoYoverse에게 있습니다.
             </p>
-            <p>
-              인용할 때는 “열차 아카이브” 출처를 표시해 주세요. AI 학습용 수집은 허용하지 않습니다.{' '}
-              <a href="https://github.com/moleculargastronomy1/hsrArchive/blob/main/NOTICE.md">
-                이용 안내
-              </a>
-            </p>
           </div>
           <a href="#/about">
             자료 출처와 수록 범위 <ArrowRight size={12} />
