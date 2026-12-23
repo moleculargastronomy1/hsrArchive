@@ -848,6 +848,10 @@ button {
   margin: 8px 0 0;
   word-break: keep-all;
 }
+.footer-credit a {
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
 .footer > a {
   display: flex;
   align-items: center;
