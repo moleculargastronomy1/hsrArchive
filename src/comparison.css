@@ -145,6 +145,12 @@
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+.comparison-korean p,
+.codex-passages .comparison-korean p,
+.localized-passage[lang='ko'] > p {
+  word-break: keep-all;
+  overflow-wrap: break-word;
+}
 .comparison-columns .comparison-status,
 .codex-passages .comparison-columns .comparison-status {
   font-family: 'Noto Sans KR', sans-serif;
@@ -187,7 +193,7 @@
   .reader-main:has(.is-comparing) {
     max-width: 1600px;
   }
-  .reader-layout.is-comparing {
+  .reader-layout.is-comparing:not(.toc-collapsed) {
     grid-template-columns: 150px minmax(0, 1fr);
     gap: 24px;
   }
@@ -195,6 +201,11 @@
 @media (max-width: 760px) {
   .comparison-toolbar {
     font-size: 10px;
+  }
+  .comparison-chip,
+  .comparison-picker summary {
+    min-height: 40px;
+    padding: 8px 12px;
   }
   .comparison-columns {
     grid-template-columns: minmax(0, 1fr);

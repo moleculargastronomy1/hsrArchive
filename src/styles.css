@@ -1,5 +1,3 @@
-@import url('https://fonts.googleapis.com/css2?family=Noto+Sans+KR:wght@400;500;600;700&family=Noto+Serif+KR:wght@500;600;700&display=swap');
-
 .other-category-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(min(100%, 220px), 1fr));
@@ -29,6 +27,8 @@
   max-height: 220px;
   overflow: auto;
   margin: 16px 0;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
 }
 .other-section-navigation a {
   border: 1px solid var(--line);
@@ -43,7 +43,7 @@
 }
 
 :root {
-  font-family: 'Noto Sans KR', 'Malgun Gothic', sans-serif;
+  font-family: 'Noto Sans KR', 'Malgun Gothic', 'Apple SD Gothic Neo', sans-serif;
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -1051,7 +1051,7 @@ button {
 .chapter-child .chapter-number {
   font-size: 12px;
 }
-.reader-toc > a.toc-child {
+.reader-toc-body > a.toc-child {
   padding-left: 22px;
 }
 .chapter-list > a + a {
@@ -1190,7 +1190,7 @@ button {
   font-weight: 500;
   margin: 12px 0 22px;
 }
-.reader-toc > a {
+.reader-toc-body > a {
   display: flex;
   align-items: baseline;
   gap: 10px;
@@ -1200,11 +1200,11 @@ button {
   padding: 11px 10px;
   border-left: 2px solid transparent;
 }
-.reader-toc > a > span {
+.reader-toc-body > a > span {
   font-size: 9px;
   opacity: 0.7;
 }
-.reader-toc > a.active {
+.reader-toc-body > a.active {
   border-color: var(--accent);
   color: var(--accent);
   background: var(--soft);
@@ -1554,7 +1554,7 @@ button {
   .reader-toc h2 {
     margin: 8px 0 10px;
   }
-  .reader-toc > a {
+  .reader-toc-body > a {
     display: inline-flex;
     margin-right: 10px;
     padding: 6px;
@@ -1840,7 +1840,7 @@ button {
   .reader-toolbar .icon-button {
     width: 29px;
   }
-  .reader-toc > a {
+  .reader-toc-body > a {
     font-size: 9px;
     margin: 0 8px 4px 0;
   }

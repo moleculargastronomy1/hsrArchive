@@ -85,6 +85,8 @@ export function isExecutionReading(value: unknown, rows: DialogueRow[]): value i
   );
 }
 
+const WIKI_CONTEXT_ID_PATTERN = /^wiki-context-[a-f0-9]{24}$/;
+
 export function isWikiReading(value: unknown, rows: DialogueRow[]): value is WikiReading {
   if (!value || typeof value !== 'object') return false;
   const v = value as WikiReading;
@@ -116,7 +118,7 @@ export function isWikiReading(value: unknown, rows: DialogueRow[]): value is Wik
         typeof p.id === 'string' &&
         typeof p.sceneId === 'string' &&
         typeof p.scene === 'string' &&
-        (p.contextId === undefined || /^wiki-context-[a-f0-9]{24}$/.test(p.contextId)) &&
+        (p.contextId === undefined || WIKI_CONTEXT_ID_PATTERN.test(p.contextId)) &&
         (p.idStatus === undefined ||
           (p.idStatus === 'unresolved-identical-text' &&
             p.rowReference === 'official-content' &&
@@ -158,6 +160,15 @@ export function readingRows(
 ): DialogueRow[] {
   if (!reading) return rows;
   const byId = new Map(rows.map((row) => [row.id, row]));
+  const byMission = new Map<string, WikiPosition[]>();
+  for (const position of reading.occurrences) {
+    let bucket = byMission.get(position.missionId);
+    if (!bucket) {
+      bucket = [];
+      byMission.set(position.missionId, bucket);
+    }
+    bucket.push(position);
+  }
   const result: DialogueRow[] = [];
   const consumed = new Set<string>();
   const appendUnknown = (group: WikiReading['unplaced'][number]) => {
@@ -166,11 +177,12 @@ export function readingRows(
       result.push({ ...byId.get(id)!, wikiUnplaced: { id: group.id, title: group.title } });
   };
   for (const mission of reading.missions) {
-    result.push(
-      ...reading.occurrences
-        .filter((p) => p.missionId === mission.id)
-        .map((position) => ({ ...byId.get(position.rowId)!, wikiPosition: position })),
-    );
+    const missionOccurrences = byMission.get(mission.id);
+    if (missionOccurrences) {
+      for (const position of missionOccurrences) {
+        result.push({ ...byId.get(position.rowId)!, wikiPosition: position });
+      }
+    }
     for (const group of reading.unplaced) {
       if (consumed.has(group.id)) continue;
       const row = byId.get(group.rowIds[0]);

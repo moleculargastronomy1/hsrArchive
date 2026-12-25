@@ -9,7 +9,7 @@ import {
   type Dispatch,
   type SetStateAction,
 } from 'react';
-import { ArrowLeft, Bookmark, ChevronRight, Search } from 'lucide-react';
+import { ArrowLeft, Bookmark, ChevronDown, ChevronRight, Search } from 'lucide-react';
 import type { ArchiveEntry } from '../data/types';
 import { readerPath } from '../lib/archive';
 import { isDialogueRows, type DialogueRow } from '../lib/dialogue';
@@ -19,6 +19,17 @@ import type { ReadingHistory } from '../lib/storage';
 import { useComparisonLanguages, useLocalizations } from '../hooks/useComparison';
 import { localizationKey } from '../lib/localization';
 import { LanguageComparisonControls, LocalizedPassage } from './LanguageComparison';
+
+const CODEX_CACHE_MAX = 40;
+const codexCache = new Map<string, DialogueRow[]>();
+
+function rememberCodex(file: string, rows: DialogueRow[]) {
+  codexCache.delete(file);
+  codexCache.set(file, rows);
+  if (codexCache.size > CODEX_CACHE_MAX) {
+    codexCache.delete(codexCache.keys().next().value!);
+  }
+}
 
 export default function CodexReader({
   entry,
@@ -47,12 +58,16 @@ export default function CodexReader({
     entry.chapters[0];
   const [query, setQuery] = useState('');
   const [collection, setCollection] = useState('all');
+  const [mobileIndexOpen, setMobileIndexOpen] = useState(false);
   const isBooks = entry.category === 'books';
-  const [payload, setPayload] = useState<{ file: string; rows: DialogueRow[] }>();
+  const file = selected.content!.file;
+  const [payload, setPayload] = useState<{ file: string; rows: DialogueRow[] } | undefined>(() => {
+    const cached = codexCache.get(file);
+    return cached ? { file, rows: cached } : undefined;
+  });
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
   const [variantChoice, setVariantChoice] = useState<{ file: string; index: number }>();
-  const file = selected.content!.file;
   const list = useMemo(
     () =>
       entry.chapters.filter(
@@ -93,6 +108,15 @@ export default function CodexReader({
   }, [ready, file, targetRowId, targetIndex, targetTranslationsReady]);
 
   useEffect(() => {
+    setMobileIndexOpen(false);
+  }, [file]);
+  useEffect(() => {
+    const cached = codexCache.get(file);
+    if (cached && retry === 0) {
+      setError('');
+      setPayload({ file, rows: cached });
+      return;
+    }
     const controller = new AbortController();
     setError('');
     fetch(`${import.meta.env.BASE_URL}${file}`, { signal: controller.signal })
@@ -101,6 +125,7 @@ export default function CodexReader({
         const data = await response.json();
         if (data.schema !== 'hsr-dialogue.v1' || !isDialogueRows(data.rows))
           throw new Error('자료 형식을 확인해 주세요.');
+        rememberCodex(file, data.rows);
         if (!controller.signal.aborted) setPayload({ file, rows: data.rows });
       })
       .catch((err) => {
@@ -139,59 +164,82 @@ export default function CodexReader({
         </button>
       </div>
       <div className="codex-layout">
-        <aside className="codex-index" aria-label={`${entry.title} 항목 목록`}>
-          <label className="codex-index-search">
-            <Search size={16} />
-            <input
-              aria-label={`${entry.title} 항목 검색`}
-              placeholder={isBooks ? '서적·시리즈 이름 검색' : '항목 이름 검색'}
-              value={query}
-              onChange={(event) => setQuery(event.target.value)}
-            />
-          </label>
-          {isBooks && (
-            <label className="book-collection-filter">
-              <span>서적 분류</span>
-              <select
-                aria-label="서적 분류"
-                value={collection}
-                onChange={(event) => setCollection(event.target.value)}
-              >
-                <option value="all">모든 서적·문서</option>
-                <option value="bookshelf">게임 내 책장 수록</option>
-                <option value="document">기타 문서</option>
-              </select>
+        <aside
+          className={`codex-index ${mobileIndexOpen ? 'mobile-open' : ''}`}
+          aria-label={`${entry.title} 항목 목록`}
+        >
+          <button
+            type="button"
+            className="mobile-toc-toggle"
+            aria-expanded={mobileIndexOpen}
+            onClick={() => setMobileIndexOpen((open) => !open)}
+          >
+            <span>
+              목록 {mobileIndexOpen ? '접기' : '열기'} · {selected.title}
+            </span>
+            <ChevronDown size={16} aria-hidden="true" />
+          </button>
+          <div className="codex-index-body">
+            <label className="codex-index-search">
+              <Search size={16} />
+              <input
+                aria-label={`${entry.title} 항목 검색`}
+                placeholder={isBooks ? '서적·시리즈 이름 검색' : '항목 이름 검색'}
+                value={query}
+                onChange={(event) => setQuery(event.target.value)}
+              />
             </label>
-          )}
-          <p>
-            {list.length.toLocaleString('ko-KR')} / {entry.chapters.length.toLocaleString('ko-KR')}
-            개 항목
-          </p>
-          <nav>
-            {list.map((chapter, index) => (
-              <Fragment key={chapter.id}>
-                {isBooks &&
-                  chapter.group !== list[index - 1]?.group &&
-                  (chapter.group !== chapter.title || chapter.group === list[index + 1]?.group) && (
-                    <p className="book-series-title">{chapter.group}</p>
-                  )}
-                <a
-                  href={`#${readerPath(entry.id, chapter.id)}`}
-                  className={selected.id === chapter.id ? 'active' : ''}
-                  aria-current={selected.id === chapter.id ? 'page' : undefined}
+            {isBooks && (
+              <label className="book-collection-filter">
+                <span>서적 분류</span>
+                <select
+                  aria-label="서적 분류"
+                  value={collection}
+                  onChange={(event) => setCollection(event.target.value)}
                 >
-                  {chapter.title}
-                  <ChevronRight size={14} />
-                </a>
-              </Fragment>
-            ))}
-            {!list.length && <p className="codex-no-results">일치하는 항목이 없습니다.</p>}
-          </nav>
+                  <option value="all">모든 서적·문서</option>
+                  <option value="bookshelf">게임 내 책장 수록</option>
+                  <option value="document">기타 문서</option>
+                </select>
+              </label>
+            )}
+            <p>
+              {list.length.toLocaleString('ko-KR')} /{' '}
+              {entry.chapters.length.toLocaleString('ko-KR')}개 항목
+            </p>
+            <nav>
+              {list.map((chapter, index) => (
+                <Fragment key={chapter.id}>
+                  {isBooks &&
+                    chapter.group !== list[index - 1]?.group &&
+                    (chapter.group !== chapter.title ||
+                      chapter.group === list[index + 1]?.group) && (
+                      <p className="book-series-title">{chapter.group}</p>
+                    )}
+                  <a
+                    href={`#${readerPath(entry.id, chapter.id)}`}
+                    className={selected.id === chapter.id ? 'active' : ''}
+                    aria-current={selected.id === chapter.id ? 'page' : undefined}
+                  >
+                    {chapter.title}
+                    <ChevronRight size={14} />
+                  </a>
+                </Fragment>
+              ))}
+              {!list.length && <p className="codex-no-results">일치하는 항목이 없습니다.</p>}
+            </nav>
+          </div>
         </aside>
         <article className="codex-article" style={{ fontSize }} aria-labelledby="codex-title">
           <header>
             <div>
-              <span className="eyebrow">{isBooks ? selected.group : entry.title}</span>
+              <span className="eyebrow">
+                {isBooks
+                  ? !selected.group || selected.group === selected.title
+                    ? entry.title
+                    : selected.group
+                  : entry.title}
+              </span>
               <h2 id="codex-title">{selected.title}</h2>
             </div>
             <div className="codex-font-controls" aria-label="읽기 글자 크기">

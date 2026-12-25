@@ -17,7 +17,8 @@ import {
   Search,
   X,
 } from 'lucide-react';
-import { archive, categories } from '../data/archive';
+import { categories, trailblazeArchive } from '../data/home-catalog';
+import type { ArchiveEntry } from '../data/types';
 import { readerPath } from '../lib/archive';
 import {
   choiceDialogue,
@@ -47,12 +48,28 @@ import {
   type WikiReading,
   type ExecutionReading,
 } from '../lib/wiki-reading';
+import { decodeCompactSearchIndex, type FlowSummary } from '../lib/curated-search';
 
 interface DialogueDocument {
   rows: DialogueRow[];
   sha256?: string;
   wikiReading?: WikiReading;
   executionReading?: ExecutionReading;
+  flowSummary?: FlowSummary;
+}
+
+const SAFE_DIALOGUE_FILE =
+  /^(?:content\/[a-zA-Z0-9_-]+|search\/other\/other-(?:npc|interaction|message|mail|loading)-p\d+--s[a-f0-9]{16})\.json$/;
+const DOCUMENT_CACHE_MAX = 10;
+const documentCache = new Map<string, DialogueDocument>();
+
+function rememberDocument(key: string, doc: DialogueDocument): DialogueDocument {
+  documentCache.delete(key);
+  documentCache.set(key, doc);
+  if (documentCache.size > DOCUMENT_CACHE_MAX) {
+    documentCache.delete(documentCache.keys().next().value!);
+  }
+  return doc;
 }
 
 async function loadDialogueDocument(
@@ -60,31 +77,64 @@ async function loadDialogueDocument(
   signal: AbortSignal,
   expectedHash?: string,
 ): Promise<DialogueDocument> {
-  if (
-    !/^(?:content\/[a-zA-Z0-9_-]+|search\/other\/other-(?:npc|interaction|message|mail|loading)-p\d+--s[a-f0-9]{16})\.json$/.test(
-      file,
-    )
-  )
-    throw new Error('자료 주소를 확인해 주세요.');
+  if (!SAFE_DIALOGUE_FILE.test(file)) throw new Error('자료 주소를 확인해 주세요.');
+  const cacheKey = `${file}::${expectedHash ?? ''}`;
+  const cached = documentCache.get(cacheKey);
+  if (cached) return rememberDocument(cacheKey, cached);
+
+  // Use the build-time compact dictionary-encoded curated search index (emitted to dist/assets/)
+  // so visitors avoid downloading/hashing the 46 MB raw verification corpus on the main thread.
+  if (file === 'content/search-index.json' && !expectedHash) {
+    try {
+      const compactRes = await fetch(`${import.meta.env.BASE_URL}assets/curated-search.json`, {
+        signal,
+      });
+      if (compactRes.ok) {
+        const decoded = decodeCompactSearchIndex(await compactRes.json());
+        return rememberDocument(cacheKey, {
+          rows: decoded.rows,
+          sha256: decoded.sha256,
+          flowSummary: decoded.flowSummary,
+        });
+      }
+    } catch (error) {
+      if (signal.aborted) throw error;
+      // Fall back to the raw search-index.json if the compact asset is unavailable.
+    }
+  }
+
   const response = await fetch(`${import.meta.env.BASE_URL}${file}`, { signal });
   if (!response.ok) throw new Error(`본문을 불러오지 못했습니다 (${response.status}).`);
-  const bytes = await response.arrayBuffer();
   let actual: string | undefined;
+  let data: {
+    schema?: unknown;
+    rows?: unknown;
+    wikiReading?: unknown;
+    executionReading?: unknown;
+  };
   if (expectedHash || file === 'content/search-index.json') {
+    const bytes = await response.arrayBuffer();
     actual = Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256', bytes)))
       .map((byte) => byte.toString(16).padStart(2, '0'))
       .join('');
     if (expectedHash && actual !== expectedHash)
       throw Error('본문이 갱신되었습니다. 목록에서 다시 열어 주세요.');
+    data = JSON.parse(new TextDecoder().decode(bytes));
+  } else {
+    data = await response.json();
   }
-  const data = JSON.parse(new TextDecoder().decode(bytes));
   if (data.schema !== 'hsr-dialogue.v1' || !isDialogueRows(data.rows))
     throw new Error('본문의 자료 형식을 확인해 주세요.');
   if (data.wikiReading !== undefined && !isWikiReading(data.wikiReading, data.rows))
     throw new Error('출현 위치의 자료 형식을 확인해 주세요.');
   if (data.executionReading !== undefined && !isExecutionReading(data.executionReading, data.rows))
     throw new Error('대사 연결의 자료 형식을 확인해 주세요.');
-  return { ...data, sha256: actual };
+  return rememberDocument(cacheKey, {
+    rows: data.rows,
+    sha256: actual,
+    wikiReading: data.wikiReading,
+    executionReading: data.executionReading,
+  });
 }
 
 export default function DialogueBrowser({
@@ -128,10 +178,12 @@ export default function DialogueBrowser({
   const [corpusHash, setCorpusHash] = useState<string>();
   const [reading, setReading] = useState<WikiReading>();
   const [execution, setExecution] = useState<ExecutionReading>();
+  const [docFlowSummary, setDocFlowSummary] = useState<FlowSummary>();
   const rows = useMemo(
     () => readingRows(canonicalRows, reading, execution),
     [canonicalRows, reading, execution],
   );
+  const searchIndexCache = useRef<{ rows: DialogueRow[]; index: string[] } | undefined>(undefined);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
@@ -165,7 +217,17 @@ export default function DialogueBrowser({
   const targetRow = useRef<HTMLDivElement>(null);
   const targetFocused = useRef(false);
   const pageSize = 50;
-  const entries = useMemo(() => new Map(archive.map((entry) => [entry.id, entry])), []);
+  const [archiveEntries, setArchiveEntries] = useState<ArchiveEntry[]>(trailblazeArchive);
+  useEffect(() => {
+    let active = true;
+    void import('../data/archive').then((module) => {
+      if (active) setArchiveEntries(module.archive);
+    });
+    return () => {
+      active = false;
+    };
+  }, []);
+  const entries = useMemo(() => new Map(archiveEntries.map((entry) => [entry.id, entry])), [archiveEntries]);
 
   useEffect(() => {
     setDraft(initialQuery);
@@ -184,6 +246,8 @@ export default function DialogueBrowser({
     setCorpusHash(undefined);
     setReading(undefined);
     setExecution(undefined);
+    setDocFlowSummary(undefined);
+    searchIndexCache.current = undefined;
     setMatches([]);
     setSelected(undefined);
     if (onlyOther) {
@@ -197,6 +261,7 @@ export default function DialogueBrowser({
           setCorpusHash(data.sha256);
           setReading(data.wikiReading);
           setExecution(data.executionReading);
+          setDocFlowSummary(data.flowSummary);
           setLoading(false);
         }
       })
@@ -208,58 +273,82 @@ export default function DialogueBrowser({
       });
     return () => controller.abort();
   }, [file, retry, onlyOther, expectedHash]);
-  const searchIndex = useMemo(
-    () =>
-      rows.map((row) =>
-        `${row.bwikiMission ?? row.mission} ${row.scene} ${row.speaker} ${searchableGameText(row.text)}`.toLocaleLowerCase(),
-      ),
-    [rows],
-  );
   const searchChinese = global && chineseSearchEnabled(languages, query);
   const chinese = useChineseSearch(searchChinese && !onlyOther, query, corpusHash);
   useEffect(() => {
     const token = ++version.current;
     if (loading || chinese.loading) return;
     const terms = query.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
+    const applyResult = (result: number[]) => {
+      const targetPage =
+        restorePage.current && targetRowId && !query && scope === 'all'
+          ? targetOccurrenceId &&
+            rows.some((row) => positionKey(row) === targetOccurrenceId && row.id === targetRowId)
+            ? Math.floor(
+                rows.findIndex(
+                  (row) => positionKey(row) === targetOccurrenceId && row.id === targetRowId,
+                ) / pageSize,
+              ) + 1
+            : dialoguePage(rows, targetRowId, pageSize)
+          : undefined;
+      setMatches(result);
+      setPage(
+        targetPage ??
+          (restorePage.current && !query
+            ? global
+              ? savedPage
+              : Math.min(savedPage, Math.max(1, Math.ceil(result.length / pageSize)))
+            : 1),
+      );
+      if (targetPage !== undefined) setSavedPage(targetPage);
+      restorePage.current = false;
+      setSearching(false);
+    };
+    if (!terms.length) {
+      // Fast path: skip regex search-index construction and setTimeout chunking when unfiltered.
+      const result: number[] = [];
+      if (scope === 'all') {
+        result.length = rows.length;
+        for (let i = 0; i < rows.length; i++) result[i] = i;
+      } else {
+        for (let i = 0; i < rows.length; i++) {
+          if (entries.get(rows[i].entryId)?.category === scope) result.push(i);
+        }
+      }
+      applyResult(result);
+      return;
+    }
     setSearching(true);
     const timer = setTimeout(async () => {
-      const result: number[] = [];
-      for (let start = 0; start < rows.length; start += 2000) {
-        if (version.current !== token) return;
-        for (let index = start; index < Math.min(start + 2000, rows.length); index++) {
-          if (
-            (scope === 'all' || entries.get(rows[index].entryId)?.category === scope) &&
-            matchesBilingualTerms(searchIndex[index], terms, chinese.matches.get(rows[index].id))
-          )
-            result.push(index);
+      if (searchIndexCache.current?.rows !== rows) {
+        const index = new Array<string>(rows.length);
+        for (let start = 0; start < rows.length; start += 15000) {
+          if (version.current !== token) return;
+          const end = Math.min(start + 15000, rows.length);
+          for (let i = start; i < end; i++) {
+            const row = rows[i];
+            index[i] =
+              `${row.bwikiMission ?? row.mission} ${row.scene} ${row.speaker} ${searchableGameText(row.text)}`.toLocaleLowerCase();
+          }
+          if (end < rows.length) await new Promise((resolve) => setTimeout(resolve, 0));
         }
-        await new Promise((resolve) => setTimeout(resolve, 0));
+        searchIndexCache.current = { rows, index };
       }
-      if (version.current === token) {
-        const targetPage =
-          restorePage.current && targetRowId && !query && scope === 'all'
-            ? targetOccurrenceId &&
-              rows.some((row) => positionKey(row) === targetOccurrenceId && row.id === targetRowId)
-              ? Math.floor(
-                  rows.findIndex(
-                    (row) => positionKey(row) === targetOccurrenceId && row.id === targetRowId,
-                  ) / pageSize,
-                ) + 1
-              : dialoguePage(rows, targetRowId, pageSize)
-            : undefined;
-        setMatches(result);
-        setPage(
-          targetPage ??
-            (restorePage.current && !query
-              ? global
-                ? savedPage
-                : Math.min(savedPage, Math.max(1, Math.ceil(result.length / pageSize)))
-              : 1),
-        );
-        if (targetPage !== undefined) setSavedPage(targetPage);
-        restorePage.current = false;
-        setSearching(false);
+      const index = searchIndexCache.current.index;
+      const result: number[] = [];
+      for (let start = 0; start < rows.length; start += 15000) {
+        if (version.current !== token) return;
+        const end = Math.min(start + 15000, rows.length);
+        for (let i = start; i < end; i++) {
+          if (
+            (scope === 'all' || entries.get(rows[i].entryId)?.category === scope) &&
+            matchesBilingualTerms(index[i], terms, chinese.matches.get(rows[i].id))
+          )
+            result.push(i);
+        }
+        if (end < rows.length) await new Promise((resolve) => setTimeout(resolve, 0));
       }
+      if (version.current === token) applyResult(result);
     }, 0);
     return () => {
       clearTimeout(timer);
@@ -269,7 +358,6 @@ export default function DialogueBrowser({
     rows,
     query,
     scope,
-    searchIndex,
     entries,
     loading,
     targetRowId,
@@ -291,7 +379,9 @@ export default function DialogueBrowser({
 
   const submit = (event: FormEvent) => {
     event.preventDefault();
-    setQuery(draft.trim());
+    const nextQuery = draft.trim();
+    setQuery(nextQuery);
+    if (global) onScopeChange?.(scope, otherKind, nextQuery);
   };
   const changePage = (next: number) => {
     setPage(next);
@@ -424,13 +514,15 @@ export default function DialogueBrowser({
   const targetIndex =
     occurrenceIndex >= 0 ? occurrenceIndex : rows.findIndex((row) => row.id === targetRowId);
   const flowSummary = useMemo(
-    () => ({
-      verified: canonicalRows.filter((row) => row.flowStatus === 'verified').length,
-      review: canonicalRows.filter((row) => row.flowStatus === 'review').length,
-      wiki: canonicalRows.filter((row) => row.bwikiStatus === 'matched').length,
-      cached: canonicalRows.filter((row) => row.bwikiStatus === 'cached').length,
-    }),
-    [canonicalRows],
+    () =>
+      docFlowSummary ?? {
+        verified: canonicalRows.filter((row) => row.flowStatus === 'verified').length,
+        review: canonicalRows.filter((row) => row.flowStatus === 'review').length,
+        wiki: canonicalRows.filter((row) => row.bwikiStatus === 'matched').length,
+        cached: canonicalRows.filter((row) => row.bwikiStatus === 'cached').length,
+        hasBwikiStatus: canonicalRows.some((row) => Boolean(row.bwikiStatus)),
+      },
+    [docFlowSummary, canonicalRows],
   );
   const translations = useLocalizations(
     [...visible.map((index) => rows[index]), ...context],
@@ -475,6 +567,7 @@ export default function DialogueBrowser({
     setSelected(index);
   };
 
+  const isEmptyChapter = !global && !loading && !error && rows.length === 0;
   return (
     <section
       className={`dialogue-browser ${global ? 'global-dialogue-browser' : ''}`}
@@ -483,24 +576,27 @@ export default function DialogueBrowser({
       {controlledLanguages === undefined && (
         <LanguageComparisonControls languages={languages} onChange={setLanguages} />
       )}
-      <form className="dialogue-search" onSubmit={submit}>
-        <Search size={17} />
-        <input
-          aria-label={global ? '원문 검색어' : '이 장에서 검색'}
-          placeholder={
-            global
-              ? languages.includes('zh-CN')
-                ? '임무명, 화자, 한국어·중국어 원문 검색'
-                : '임무명, 서적명, 화자, 전체 원문을 검색해 보세요'
-              : '이 장에서 화자나 대사 검색'
-          }
-          value={draft}
-          onChange={(event) => setDraft(event.target.value)}
-        />
-        <button className="button primary" type="submit" disabled={loading}>
-          검색
-        </button>
-      </form>
+      {!isEmptyChapter && (
+        <form className="dialogue-search" onSubmit={submit}>
+          <Search size={17} />
+          <input
+            data-primary-search={global ? 'true' : undefined}
+            aria-label={global ? '원문 검색어' : '이 장에서 검색'}
+            placeholder={
+              global
+                ? languages.includes('zh-CN')
+                  ? '임무명, 화자, 한국어·중국어 원문 검색'
+                  : '임무명, 서적명, 화자, 전체 원문을 검색해 보세요'
+                : '이 장에서 화자나 대사 검색'
+            }
+            value={draft}
+            onChange={(event) => setDraft(event.target.value)}
+          />
+          <button className="button primary" type="submit" disabled={loading}>
+            검색
+          </button>
+        </form>
+      )}
       {global && (
         <div className="dialogue-scopes" aria-label="대사 검색 범위">
           {[
@@ -558,21 +654,54 @@ export default function DialogueBrowser({
       ) : (
         <>
           <div className="dialogue-result-bar" ref={tableTop} aria-live="polite">
-            <span>
-              {busy
-                ? '검색 중…'
-                : `${totalMatches.toLocaleString('ko-KR')}줄${query ? ` · “${query}”` : ''}`}
-            </span>
-            {query && (
-              <button
-                className="text-link"
-                onClick={() => {
-                  setDraft('');
-                  setQuery('');
-                }}
-              >
-                검색 지우기 <X size={12} />
-              </button>
+            <div className="dialogue-result-meta">
+              <span>
+                {busy
+                  ? '검색 중…'
+                  : !global &&
+                      !query &&
+                      canonicalRows.length > 0 &&
+                      rows.length !== canonicalRows.length
+                    ? `${totalMatches.toLocaleString('ko-KR')}줄 (고유 원문 ${canonicalRows.length.toLocaleString('ko-KR')}줄)`
+                    : `${totalMatches.toLocaleString('ko-KR')}줄${query ? ` · “${query}”` : ''}`}
+              </span>
+              {query && (
+                <button
+                  className="text-link"
+                  onClick={() => {
+                    setDraft('');
+                    setQuery('');
+                    if (global) onScopeChange?.(scope, otherKind, '');
+                  }}
+                >
+                  검색 지우기 <X size={12} />
+                </button>
+              )}
+            </div>
+            {!isEmptyChapter && totalPages > 1 && (
+              <div className="top-page-controls" aria-label="상단 페이지 이동">
+                <button
+                  type="button"
+                  className="top-page-button"
+                  aria-label="이전 페이지"
+                  disabled={page <= 1 || busy}
+                  onClick={() => changePage(page - 1)}
+                >
+                  <ArrowLeft size={13} />
+                </button>
+                <span>
+                  {page} / {totalPages}
+                </span>
+                <button
+                  type="button"
+                  className="top-page-button"
+                  aria-label="다음 페이지"
+                  disabled={page >= totalPages || busy}
+                  onClick={() => changePage(page + 1)}
+                >
+                  <ArrowRight size={13} />
+                </button>
+              </div>
             )}
           </div>
           {extra.error && (
@@ -626,7 +755,7 @@ export default function DialogueBrowser({
                           {entry?.category === 'books'
                             ? '서적 원문'
                             : row.type === 'choice'
-                              ? '선택지'
+                              ? '◆ 선택지'
                               : row.speaker ||
                                 row.displayTitle ||
                                 (contextPath ? '기타 텍스트' : '장면 설명')}
@@ -679,41 +808,43 @@ export default function DialogueBrowser({
               )}
             </div>
           )}
-          <nav className="dialogue-pagination" aria-label="대사 페이지 이동">
-            <button
-              className="button secondary"
-              disabled={page <= 1 || busy}
-              onClick={() => changePage(page - 1)}
-            >
-              <ArrowLeft size={14} />
-              이전
-            </button>
-            <form className="page-jump" onSubmit={jumpToPage}>
-              <input
-                type="number"
-                aria-label="이동할 페이지"
-                min={1}
-                max={totalPages}
-                step={1}
-                required
-                value={pageInput}
-                onChange={(event) => setPageInput(event.target.value)}
-                disabled={busy}
-              />
-              <span>/ {totalPages} 페이지</span>
-              <button className="button secondary" type="submit" disabled={busy}>
-                이동
+          {!isEmptyChapter && (
+            <nav className="dialogue-pagination" aria-label="대사 페이지 이동">
+              <button
+                className="button secondary"
+                disabled={page <= 1 || busy}
+                onClick={() => changePage(page - 1)}
+              >
+                <ArrowLeft size={14} />
+                이전
               </button>
-            </form>
-            <button
-              className="button secondary"
-              disabled={page >= totalPages || busy}
-              onClick={() => changePage(page + 1)}
-            >
-              다음
-              <ArrowRight size={14} />
-            </button>
-          </nav>
+              <form className="page-jump" onSubmit={jumpToPage}>
+                <input
+                  type="number"
+                  aria-label="이동할 페이지"
+                  min={1}
+                  max={totalPages}
+                  step={1}
+                  required
+                  value={pageInput}
+                  onChange={(event) => setPageInput(event.target.value)}
+                  disabled={busy}
+                />
+                <span>/ {totalPages} 페이지</span>
+                <button className="button secondary" type="submit" disabled={busy}>
+                  이동
+                </button>
+              </form>
+              <button
+                className="button secondary"
+                disabled={page >= totalPages || busy}
+                onClick={() => changePage(page + 1)}
+              >
+                다음
+                <ArrowRight size={14} />
+              </button>
+            </nav>
+          )}
         </>
       )}
       {footer}
@@ -734,7 +865,7 @@ export default function DialogueBrowser({
                   {flowSummary.cached.toLocaleString('ko-KR')}줄
                 </span>
               )}
-              {rows.some((row) => row.bwikiStatus) && (
+              {flowSummary.hasBwikiStatus && (
                 <span>
                   순서·분기 참고:{' '}
                   <a href="https://wiki.biligame.com/sr/开拓任务" target="_blank" rel="noreferrer">

@@ -7,22 +7,48 @@ interface VideoSnapshot {
   video: { id: string; title: string; published: string; url: string; isShort: boolean };
 }
 
-export default function OfficialVideo({ className = '' }: { className?: string }) {
-  const [snapshot, setSnapshot] = useState<VideoSnapshot>();
-  const [playing, setPlaying] = useState(false);
-  useEffect(() => {
-    const controller = new AbortController();
-    fetch(`${import.meta.env.BASE_URL}official-videos.json`, { signal: controller.signal })
+let cachedSnapshot: VideoSnapshot | undefined;
+let snapshotPromise: Promise<VideoSnapshot | undefined> | undefined;
+
+function loadOfficialVideo(): Promise<VideoSnapshot | undefined> {
+  if (cachedSnapshot) return Promise.resolve(cachedSnapshot);
+  if (!snapshotPromise) {
+    const pending = fetch(`${import.meta.env.BASE_URL}official-videos.json`)
       .then((response) => {
         if (!response.ok) throw new Error('Video unavailable');
         return response.json();
       })
       .then((data) => {
-        if (/^[\w-]{11}$/.test(data.video?.id) && data.channelId === 'UCH33CJMcI0XZUpIhWRHiUuw')
-          setSnapshot(data);
+        if (/^[\w-]{11}$/.test(data.video?.id) && data.channelId === 'UCH33CJMcI0XZUpIhWRHiUuw') {
+          cachedSnapshot = data as VideoSnapshot;
+          return cachedSnapshot;
+        }
+        return undefined;
       })
-      .catch(() => {});
-    return () => controller.abort();
+      .catch(() => {
+        if (snapshotPromise === pending) snapshotPromise = undefined;
+        return undefined;
+      });
+    snapshotPromise = pending;
+  }
+  return snapshotPromise;
+}
+
+export default function OfficialVideo({ className = '' }: { className?: string }) {
+  const [snapshot, setSnapshot] = useState<VideoSnapshot | undefined>(cachedSnapshot);
+  const [playing, setPlaying] = useState(false);
+  useEffect(() => {
+    if (cachedSnapshot) {
+      setSnapshot(cachedSnapshot);
+      return;
+    }
+    let active = true;
+    loadOfficialVideo().then((data) => {
+      if (active && data) setSnapshot(data);
+    });
+    return () => {
+      active = false;
+    };
   }, []);
 
   return (

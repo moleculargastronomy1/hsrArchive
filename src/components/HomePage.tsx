@@ -1,6 +1,6 @@
 import type { FormEventHandler, ReactNode, Ref } from 'react';
 import { ArrowRight, BookMarked, ChevronRight, Search } from 'lucide-react';
-import { categories } from '../data/archive';
+import { categories } from '../data/home-catalog';
 import type { ArchiveEntry, Chapter } from '../data/types';
 import { readerPath } from '../lib/archive';
 import CategoryIcon from './CategoryIcon';
@@ -69,6 +69,19 @@ export default function HomePage({
       </nav>
 
       <div className="home-columns">
+        {lastEntry && lastChapter && (
+          <a
+            className="mobile-home-resume"
+            href={`#${readerPath(lastEntry.id, lastChapter.id)}`}
+          >
+            <BookMarked size={16} aria-hidden="true" />
+            <span>
+              <small>이어 읽기 · {lastEntry.title}</small>
+              <strong>{lastChapter.title}</strong>
+            </span>
+            <ArrowRight size={16} aria-hidden="true" />
+          </a>
+        )}
         <section className="home-missions" aria-labelledby="home-missions-title">
           <div className="home-section-heading">
             <div>

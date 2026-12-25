@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
-import { parseGameText, searchableGameText } from '../src/lib/game-text.ts';
+import { normalizeDisplayText, parseGameText, searchableGameText } from '../src/lib/game-text.ts';
 
 test('game ruby keeps the official base and annotation without displaying control tags', () => {
   const text = '그는 {RUBY_B#「지식의 에이언즈」} 누스{RUBY_E#}를 안다.';
@@ -44,4 +44,18 @@ test('published Korean and comparison passages have no unhandled ruby control ta
     }
   }
   assert.ok(count > 1000);
+});
+
+test('display normalization cleans known formatting and gender tokens without touching scripts', () => {
+  assert.equal(normalizeDisplayText('{F#소녀}{M#소년}의 여정'), '소녀/소년의 여정');
+  assert.equal(normalizeDisplayText('{M#소년}{F#소녀}의 여정'), '소녀/소년의 여정');
+  assert.equal(normalizeDisplayText('{F#동일}{M#동일}'), '동일');
+  assert.equal(normalizeDisplayText('<align="center">문구</align>'), '문구');
+  assert.equal(normalizeDisplayText('<script>문자열</script>'), '<script>문자열</script>');
+  const searchable = searchableGameText('{F#소녀}{M#소년}의 <align="center">여정</align>');
+  assert.ok(searchable.includes('소녀'));
+  assert.ok(searchable.includes('소년'));
+  assert.ok(searchable.includes('여정'));
+  assert.ok(!searchable.includes('{F#'));
+  assert.ok(!searchable.includes('<align'));
 });

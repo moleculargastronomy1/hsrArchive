@@ -1,16 +1,16 @@
-import station from '../../docs/reference-images/우주정거장 헤르타 main.png';
-import jarilo from '../../docs/reference-images/야릴로main.png';
-import luofu from '../../docs/reference-images/선주 나부main.png';
-import penacony from '../../docs/reference-images/페나코니main.png';
-import amphoreus from '../../docs/reference-images/앰포리어스 main.png';
-import paradise from '../../docs/reference-images/이상 낙원 main.png';
-import astropolis from '../../docs/reference-images/아스트로폴리스 main.png';
+import station from '../assets/covers/space-station.jpg';
+import jarilo from '../assets/covers/jarilo.jpg';
+import luofu from '../assets/covers/luofu.jpg';
+import penacony from '../assets/covers/penacony.jpg';
+import amphoreus from '../assets/covers/amphoreus.jpg';
+import paradise from '../assets/covers/paradise.jpg';
+import astropolis from '../assets/covers/astropolis.jpg';
 import aeons from '../../docs/reference-images/아카이브 이미지 에이언즈.webp';
 import terms from '../../docs/reference-images/아카이브 이미지 고유명사.webp';
-import simulation from '../../docs/reference-images/시뮬레이션 우주 기본 메인 일러스트.jpg';
-import swarm from '../../docs/reference-images/시뮬레이션 우주-곤충 떼 재난 메인 일러.jpg';
-import gears from '../../docs/reference-images/시뮬레이션 우주 황금과 기계 메인 일러.jpg';
-import divergent from '../../docs/reference-images/시뮬레이션 우주 차분화 우주 메인 일러.png';
+import simulation from '../assets/covers/simulation.jpg';
+import swarm from '../assets/covers/swarm-disaster.jpg';
+import gears from '../assets/covers/gold-and-gears.jpg';
+import divergent from '../assets/covers/divergent-universe.jpg';
 import unknowable from '../../docs/reference-images/시뮬레이션 우주 인지 불가 영역 메인 일러.webp';
 import type { World } from '../data/types';
 import WorldArt from './WorldArt';
@@ -45,7 +45,7 @@ export default function EntryArtwork({ world, entryId }: { world: World; entryId
   return (
     <div className="entry-artwork" aria-hidden="true">
       {images.map((src) => (
-        <img key={src} src={src} alt="" loading="lazy" decoding="async" />
+        <img key={src} src={src} alt="" width={640} height={364} loading="lazy" decoding="async" />
       ))}
     </div>
   );

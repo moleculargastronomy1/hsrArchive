@@ -1,5 +1,14 @@
 import GameText from './components/GameText';
-import { Fragment, useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
+import {
+  Fragment,
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useRef,
+  useState,
+  type FormEvent,
+} from 'react';
 import {
   ArrowDown,
   ArrowLeft,
@@ -7,6 +16,7 @@ import {
   BookOpen,
   Bookmark,
   Check,
+  ChevronDown,
   ChevronRight,
   Clock3,
   FolderOpen,
@@ -14,12 +24,14 @@ import {
   LayoutGrid,
   List,
   Menu,
+  PanelLeftClose,
+  PanelLeftOpen,
   Search,
   SlidersHorizontal,
   Sparkles,
   X,
 } from 'lucide-react';
-import { archive, categories, worlds } from './data/archive';
+import { categories, trailblazeArchive, worlds } from './data/home-catalog';
 import type { ArchiveEntry, Category, World } from './data/types';
 import {
   adjacentChapter,
@@ -33,17 +45,31 @@ import {
 import { isBookmarks, isHistory, useStored, type ReadingHistory } from './lib/storage';
 import WorldArt from './components/WorldArt';
 import EntryArtwork, { hasCover } from './components/EntryArtwork';
-import DialogueBrowser from './components/DialogueBrowser';
-import OtherTextBrowser from './components/OtherTextBrowser';
 import { LanguageComparisonControls } from './components/LanguageComparison';
 import { useComparisonLanguages } from './hooks/useComparison';
 import CategoryIcon from './components/CategoryIcon';
-import CodexReader from './components/CodexReader';
 import ContentUpdateStatus from './components/ContentUpdateStatus';
 import HomePage from './components/HomePage';
 import SourceDetails from './components/SourceDetails';
 import ThemeSwitch from './components/ThemeSwitch';
 import { otherTextCategories, otherTextFilter, searchScopePath } from './lib/search-text';
+
+const DialogueBrowser = lazy(() => import('./components/DialogueBrowser'));
+const CodexReader = lazy(() => import('./components/CodexReader'));
+const OtherTextBrowser = lazy(() => import('./components/OtherTextBrowser'));
+
+let fullArchivePromise: Promise<ArchiveEntry[]> | undefined;
+const loadFullArchive = () =>
+  (fullArchivePromise ??= import('./data/archive').then((module) => module.archive));
+
+function RouteLoading({ text = '화면을 불러오는 중입니다…' }: { text?: string }) {
+  return (
+    <div className="dialogue-status" role="status">
+      <BookOpen size={22} />
+      <p>{text}</p>
+    </div>
+  );
+}
 
 const worldName = (id: World) => worlds.find((world) => world.id === id)!.label;
 const categoryName = (id: Category) => categories.find((category) => category.id === id)!.label;
@@ -148,12 +174,16 @@ export default function App() {
     17,
     (v): v is number => typeof v === 'number' && v >= 14 && v <= 24,
   );
+  const [archiveEntries, setArchiveEntries] = useState<ArchiveEntry[]>(trailblazeArchive);
+  const [archiveReady, setArchiveReady] = useState(false);
   const [mobileMenu, setMobileMenu] = useState(false);
   const [search, setSearch] = useState(params.get('q') ?? '');
+  const [chapterFilter, setChapterFilter] = useState('');
   const searchRef = useRef<HTMLInputElement>(null);
   const mainRef = useRef<HTMLElement>(null);
   const parts = path.split('/').filter(Boolean).map(decodeSegment);
-  const entry = parts[0] === 'entry' ? archive.find((item) => item.id === parts[1]) : undefined;
+  const entry =
+    parts[0] === 'entry' ? archiveEntries.find((item) => item.id === parts[1]) : undefined;
   const chapter = entry?.chapters.find(
     (item) => item.id === parts[2] || item.aliases?.includes(parts[2]),
   );
@@ -169,10 +199,44 @@ export default function App() {
     );
 
   useEffect(() => {
+    let active = true;
+    const trigger = () => {
+      void loadFullArchive().then((loaded) => {
+        if (!active) return;
+        setArchiveEntries(loaded);
+        setArchiveReady(true);
+      });
+    };
+    if (path !== '/' || bookmarks.length > 0 || Object.keys(history).length > 0) {
+      trigger();
+      return () => {
+        active = false;
+      };
+    }
+    const win = window as Window & {
+      requestIdleCallback?: (cb: () => void, opts?: { timeout: number }) => number;
+      cancelIdleCallback?: (id: number) => void;
+    };
+    if (typeof win.requestIdleCallback === 'function') {
+      const id = win.requestIdleCallback(trigger, { timeout: 600 });
+      return () => {
+        active = false;
+        win.cancelIdleCallback?.(id);
+      };
+    }
+    const timer = window.setTimeout(trigger, 150);
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [path, bookmarks.length, history]);
+
+  useEffect(() => {
     document.documentElement.dataset.theme = theme;
   }, [theme]);
   useEffect(() => {
     setMobileMenu(false);
+    setChapterFilter('');
     setSearch(new URLSearchParams(route.split('?')[1] ?? '').get('q') ?? '');
     window.scrollTo(0, 0);
     mainRef.current?.focus({ preventScroll: true });
@@ -203,7 +267,8 @@ export default function App() {
     const shortcut = (event: KeyboardEvent) => {
       if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault();
-        searchRef.current?.focus();
+        const primary = document.querySelector<HTMLInputElement>('[data-primary-search]');
+        (primary ?? searchRef.current)?.focus();
       }
       if (event.key === 'Escape') setMobileMenu(false);
     };
@@ -217,7 +282,7 @@ export default function App() {
   };
   const recent = Object.entries(history)
     .filter(([id, progress]) =>
-      archive.some(
+      archiveEntries.some(
         (item) =>
           item.id === id &&
           item.chapters.some(
@@ -226,7 +291,7 @@ export default function App() {
       ),
     )
     .sort((a, b) => b[1].updatedAt - a[1].updatedAt);
-  const lastEntry = recent[0] && archive.find((item) => item.id === recent[0][0]);
+  const lastEntry = recent[0] && archiveEntries.find((item) => item.id === recent[0][0]);
   const lastChapter = lastEntry?.chapters.find(
     (ch) => ch.id === recent[0][1].chapterId || ch.aliases?.includes(recent[0][1].chapterId),
   );
@@ -260,13 +325,27 @@ export default function App() {
         setSearch={setSearch}
         searchRef={searchRef}
         onSearch={submitSearch}
-        entries={cards(archive.filter((item) => item.category === 'trailblaze'))}
+        entries={cards(archiveEntries.filter((item) => item.category === 'trailblaze'))}
         lastEntry={lastEntry || undefined}
         lastChapter={lastChapter}
       />
     );
   } else if (path === '/archive') {
-    const results = searchEntries(archive, params.get('q') ?? '', selectedCategory, selectedWorld);
+    const waitingForCatalog = !archiveReady && selectedCategory !== 'trailblaze';
+    const availableWorlds = worlds.filter((world) =>
+      archiveEntries.some(
+        (item) => (!selectedCategory || item.category === selectedCategory) && item.world === world.id,
+      ),
+    );
+    const activeWorld = availableWorlds.some((world) => world.id === selectedWorld)
+      ? selectedWorld
+      : undefined;
+    const results = searchEntries(
+      archiveEntries,
+      params.get('q') ?? '',
+      selectedCategory,
+      activeWorld,
+    );
     content = (
       <>
         <PageIntro
@@ -291,30 +370,34 @@ export default function App() {
             >
               {item.label}
               <span>
-                {item.id
-                  ? archive.filter((entry) => entry.category === item.id).length
-                  : archive.length}
+                {archiveReady || item.id === 'trailblaze'
+                  ? item.id
+                    ? archiveEntries.filter((entry) => entry.category === item.id).length
+                    : archiveEntries.length
+                  : '·'}
               </span>
             </button>
           ))}
         </div>
         <div className="filter-bar archive-toolbar">
-          <label>
-            <SlidersHorizontal size={16} />
-            <span>지역</span>
-            <select
-              aria-label="지역 필터"
-              value={selectedWorld ?? ''}
-              onChange={(event) => updateFilter('world', event.target.value)}
-            >
-              <option value="">모든 지역</option>
-              {worlds.map((world) => (
-                <option key={world.id} value={world.id}>
-                  {world.label}
-                </option>
-              ))}
-            </select>
-          </label>
+          {availableWorlds.length > 1 && (
+            <label>
+              <SlidersHorizontal size={16} />
+              <span>지역</span>
+              <select
+                aria-label="지역 필터"
+                value={activeWorld ?? ''}
+                onChange={(event) => updateFilter('world', event.target.value)}
+              >
+                <option value="">모든 지역</option>
+                {availableWorlds.map((world) => (
+                  <option key={world.id} value={world.id}>
+                    {world.label}
+                  </option>
+                ))}
+              </select>
+            </label>
+          )}
           <div className="archive-view-controls">
             {selectedCategory !== 'books' && (
               <div className="archive-view-switch" role="group" aria-label="자료 보기 방식">
@@ -338,9 +421,11 @@ export default function App() {
                 </button>
               </div>
             )}
-            <span>
-              총 <strong>{results.length}</strong>개 기록
-            </span>
+            {!waitingForCatalog && (
+              <span>
+                총 <strong>{results.length}</strong>개 기록
+              </span>
+            )}
           </div>
         </div>
         {params.get('q') && (
@@ -353,7 +438,9 @@ export default function App() {
             </button>
           </div>
         )}
-        {results.length ? (
+        {waitingForCatalog ? (
+          <RouteLoading text="자료 목록을 불러오는 중입니다…" />
+        ) : results.length ? (
           cards(results, selectedCategory === 'books' ? 'list' : archiveLayout)
         ) : (
           <Empty
@@ -374,38 +461,43 @@ export default function App() {
               : '임무명과 서적명, 화자와 한국어 원문을 검색하고 맥락을 함께 읽어보세요.'
           }
         />
-        {otherView && otherKind !== 'all' ? (
-          <OtherTextBrowser
-            kind={otherKind}
-            groupId={params.get('group')}
-            sectionId={params.get('section')}
-            rowId={params.get('row')}
-            query={params.get('q') ?? ''}
-            onScopeChange={(scope, kind, query) => {
-              window.location.hash = searchScopePath(query, scope, kind);
-            }}
-          />
-        ) : (
-          <DialogueBrowser
-            initialQuery={params.get('q') ?? ''}
-            initialScope={
-              otherView
-                ? 'other'
-                : (categories.find((category) => category.id === params.get('scope'))?.id ?? 'all')
-            }
-            initialOtherKind={otherKind}
-            onScopeChange={(scope, kind, query) => {
-              window.location.hash = searchScopePath(query, scope, kind);
-            }}
-            global
-          />
-        )}
+        <Suspense fallback={<RouteLoading text="검색 화면을 불러오는 중입니다…" />}>
+          {otherView && otherKind !== 'all' ? (
+            <OtherTextBrowser
+              kind={otherKind}
+              groupId={params.get('group')}
+              sectionId={params.get('section')}
+              rowId={params.get('row')}
+              query={params.get('q') ?? ''}
+              onScopeChange={(scope, kind, query) => {
+                window.location.hash = searchScopePath(query, scope, kind);
+              }}
+            />
+          ) : (
+            <DialogueBrowser
+              initialQuery={params.get('q') ?? ''}
+              initialScope={
+                otherView
+                  ? 'other'
+                  : (categories.find((category) => category.id === params.get('scope'))?.id ??
+                    'all')
+              }
+              initialOtherKind={otherKind}
+              onScopeChange={(scope, kind, query) => {
+                window.location.hash = searchScopePath(query, scope, kind);
+              }}
+              global
+            />
+          )}
+        </Suspense>
       </>
     );
   } else if (path === '/library') {
     const historyView = params.get('view') === 'history';
-    const saved = archive.filter((item) => bookmarks.includes(item.id));
-    content = (
+    const saved = archiveEntries.filter((item) => bookmarks.includes(item.id));
+    content = !archiveReady ? (
+      <RouteLoading text="내 서재를 불러오는 중입니다…" />
+    ) : (
       <>
         <PageIntro
           title="내 서재"
@@ -426,7 +518,7 @@ export default function App() {
           recent.length ? (
             <div className="chapter-list">
               {recent.map(([id, progress]) => {
-                const item = archive.find((entry) => entry.id === id)!;
+                const item = archiveEntries.find((entry) => entry.id === id)!;
                 return (
                   <a key={id} href={href(readerPath(id, progress.chapterId))}>
                     <Clock3 size={19} />
@@ -466,27 +558,37 @@ export default function App() {
         )}
       </>
     );
+  } else if (parts[0] === 'entry' && !entry && !archiveReady) {
+    content = <RouteLoading text="기록을 불러오는 중입니다…" />;
   } else if (
     (entry?.category === 'codex' || entry?.category === 'books') &&
     (parts.length === 2 || (chapter && parts.length === 3))
   ) {
     content = (
-      <CodexReader
-        key={`${entry.id}/${params.get('dialogue') ?? ''}`}
-        entry={entry}
-        chapterId={chapter?.id}
-        targetRowId={params.get('dialogue') ?? undefined}
-        fontSize={fontSize}
-        setFontSize={setFontSize}
-        saved={bookmarks.includes(entry.id)}
-        toggleBookmark={() => toggleBookmark(entry.id)}
-        setHistory={setHistory}
-      />
+      <Suspense fallback={<RouteLoading text="원문을 불러오는 중입니다…" />}>
+        <CodexReader
+          key={`${entry.id}/${params.get('dialogue') ?? ''}`}
+          entry={entry}
+          chapterId={chapter?.id}
+          targetRowId={params.get('dialogue') ?? undefined}
+          fontSize={fontSize}
+          setFontSize={setFontSize}
+          saved={bookmarks.includes(entry.id)}
+          toggleBookmark={() => toggleBookmark(entry.id)}
+          setHistory={setHistory}
+        />
+      </Suspense>
     );
   } else if (entry && parts.length === 2) {
     const progress = history[entry.id];
     const chapters = sectionChapters(entry, eventSection);
     const events = sectionChapters(entry, true);
+    const filteredQuery = chapterFilter.trim().toLocaleLowerCase();
+    const visibleChapters = filteredQuery
+      ? chapters.filter((ch) =>
+          `${chapterNumber(entry, ch.id)} ${ch.title}`.toLocaleLowerCase().includes(filteredQuery),
+        )
+      : chapters;
     const resume =
       chapters.find(
         (ch) => ch.id === progress?.chapterId || ch.aliases?.includes(progress?.chapterId ?? ''),
@@ -556,10 +658,36 @@ export default function App() {
                     ? '스토리 목차'
                     : '임무 목차'}
               </h2>
-              <span>{chapters.length}개 항목</span>
+              <span>
+                {filteredQuery
+                  ? `${visibleChapters.length} / ${chapters.length}개 항목`
+                  : `${chapters.length}개 항목`}
+              </span>
             </div>
+            {chapters.length > 10 && (
+              <div className="chapter-filter">
+                <Search size={15} aria-hidden="true" />
+                <input
+                  type="search"
+                  aria-label="목차·사건 제목 검색"
+                  placeholder={eventSection ? '사건 제목으로 검색' : '목차 제목으로 검색'}
+                  value={chapterFilter}
+                  onChange={(event) => setChapterFilter(event.target.value)}
+                />
+                {chapterFilter && (
+                  <button
+                    type="button"
+                    className="icon-button"
+                    aria-label="검색어 지우기"
+                    onClick={() => setChapterFilter('')}
+                  >
+                    <X size={14} />
+                  </button>
+                )}
+              </div>
+            )}
             <div className="chapter-list">
-              {chapters.map((ch) => (
+              {visibleChapters.map((ch) => (
                 <a
                   key={ch.id}
                   className={ch.parentId ? 'chapter-child' : undefined}
@@ -588,6 +716,9 @@ export default function App() {
                   )}
                 </a>
               ))}
+              {visibleChapters.length === 0 && (
+                <p className="chapter-filter-empty">일치하는 항목이 없습니다.</p>
+              )}
             </div>
           </>
         )}
@@ -695,7 +826,9 @@ export default function App() {
   }
 
   return (
-    <div className={`app ${path === '/' ? 'home-page' : ''} ${isReader ? 'reading-mode' : ''}`}>
+    <div
+      className={`app ${path === '/' ? 'home-page' : ''} ${path === '/search' ? 'search-page' : ''} ${isReader ? 'reading-mode' : ''}`}
+    >
       <a
         className="skip-link"
         href="#main-content"
@@ -714,13 +847,23 @@ export default function App() {
         />
       )}
       <aside className={`sidebar ${mobileMenu ? 'open' : ''}`} aria-label="주 메뉴">
-        <a className="brand" href="#/">
-          <span className="brand-symbol">✦</span>
-          <span>
-            <strong>열차 아카이브</strong>
-            <small>붕괴: 스타레일 자료실</small>
-          </span>
-        </a>
+        <div className="sidebar-header">
+          <a className="brand" href="#/">
+            <span className="brand-symbol">✦</span>
+            <span>
+              <strong>열차 아카이브</strong>
+              <small>붕괴: 스타레일 자료실</small>
+            </span>
+          </a>
+          <button
+            type="button"
+            className="icon-button sidebar-close"
+            aria-label="메뉴 닫기"
+            onClick={() => setMobileMenu(false)}
+          >
+            <X size={20} />
+          </button>
+        </div>
         <div className="sidebar-rule" />
         <nav>
           <span className="nav-label">탐색</span>
@@ -756,7 +899,7 @@ export default function App() {
                     className="codex-submenu"
                     aria-label={item.id === 'books' ? '서적 지역' : '아카이브 분류'}
                   >
-                    {archive
+                    {archiveEntries
                       .filter((record) => record.category === item.id)
                       .map((record) => (
                         <a
@@ -805,7 +948,7 @@ export default function App() {
             <Bookmark size={18} />
             북마크
             <span className="nav-count">
-              {bookmarks.filter((id) => archive.some((item) => item.id === id)).length}
+              {bookmarks.filter((id) => archiveEntries.some((item) => item.id === id)).length}
             </span>
           </a>
           <a
@@ -936,7 +1079,16 @@ function Reader({
   const [progress, setProgress] = useState(0);
   const [contentReady, setContentReady] = useState(!chapter.content);
   const [languages, setLanguages] = useComparisonLanguages();
+  const [tocCollapsed, setTocCollapsed] = useStored<boolean>(
+    'tocCollapsed',
+    false,
+    (value): value is boolean => typeof value === 'boolean',
+  );
+  const [mobileTocOpen, setMobileTocOpen] = useState(false);
   const markReady = useCallback(() => setContentReady(true), []);
+  useEffect(() => {
+    setMobileTocOpen(false);
+  }, [chapterId]);
   useEffect(() => {
     if (!contentReady) return;
     let lastScroll = initialScroll.current;
@@ -1016,6 +1168,18 @@ function Reader({
           <ArrowLeft size={15} /> {events ? '사건 기록 목차로 돌아가기' : '목차로 돌아가기'}
         </a>
         <div>
+          <button
+            type="button"
+            className="icon-button toc-collapse-btn"
+            aria-label={tocCollapsed ? '목차 보기' : '목차 접기'}
+            aria-pressed={tocCollapsed}
+            title={tocCollapsed ? '목차 보기' : '목차 접기'}
+            onClick={() => setTocCollapsed((value) => !value)}
+          >
+            {tocCollapsed ? <PanelLeftOpen size={17} /> : <PanelLeftClose size={17} />}
+            <span>{tocCollapsed ? '목차 보기' : '목차 접기'}</span>
+          </button>
+          <span className="toolbar-divider toc-collapse-divider" />
           <span className="font-label">글자 크기</span>
           <button
             className="icon-button"
@@ -1045,24 +1209,42 @@ function Reader({
           </button>
         </div>
       </div>
-      <div className={`reader-layout ${languages.length ? 'is-comparing' : ''}`}>
-        <aside className="reader-toc" aria-label="챕터 목차">
-          <span className="eyebrow">목차</span>
-          <h2>
-            {entry.title}
-            {events ? ' - 사건 기록' : ''}
-          </h2>
-          {chapters.map((ch) => (
-            <a
-              key={ch.id}
-              className={`${ch.id === chapterId ? 'active' : ''}${ch.parentId ? ' toc-child' : ''}`}
-              aria-current={ch.id === chapterId ? 'page' : undefined}
-              href={href(readerPath(entry.id, ch.id))}
-            >
-              <span>{chapterNumber(entry, ch.id)}</span>
-              {ch.title}
-            </a>
-          ))}
+      <div
+        className={`reader-layout ${languages.length ? 'is-comparing' : ''} ${tocCollapsed ? 'toc-collapsed' : ''}`}
+      >
+        <aside
+          className={`reader-toc ${mobileTocOpen ? 'mobile-open' : ''}`}
+          aria-label="챕터 목차"
+        >
+          <button
+            type="button"
+            className="mobile-toc-toggle"
+            aria-expanded={mobileTocOpen}
+            onClick={() => setMobileTocOpen((open) => !open)}
+          >
+            <span>
+              목차 {mobileTocOpen ? '접기' : '열기'} · {chapter.title}
+            </span>
+            <ChevronDown size={16} aria-hidden="true" />
+          </button>
+          <div className="reader-toc-body">
+            <span className="eyebrow">목차</span>
+            <h2>
+              {entry.title}
+              {events ? ' - 사건 기록' : ''}
+            </h2>
+            {chapters.map((ch) => (
+              <a
+                key={ch.id}
+                className={`${ch.id === chapterId ? 'active' : ''}${ch.parentId ? ' toc-child' : ''}`}
+                aria-current={ch.id === chapterId ? 'page' : undefined}
+                href={href(readerPath(entry.id, ch.id))}
+              >
+                <span>{chapterNumber(entry, ch.id)}</span>
+                {ch.title}
+              </a>
+            ))}
+          </div>
         </aside>
         <article className="reader-article" style={{ fontSize }}>
           <header>
@@ -1108,19 +1290,21 @@ function Reader({
             </figure>
           )}
           {chapter.content && (
-            <DialogueBrowser
-              file={chapter.content.file}
-              targetRowId={targetRowId}
-              targetOccurrenceId={targetOccurrenceId}
-              onReady={markReady}
-              languages={languages}
-              footer={chapterNavigation}
-              sourceNote={
-                entry.source.kind === 'demo'
-                  ? entry.source.note
-                  : `게임 자료 ${entry.source.version}.`
-              }
-            />
+            <Suspense fallback={<RouteLoading text="한국어 원문을 불러오는 중입니다…" />}>
+              <DialogueBrowser
+                file={chapter.content.file}
+                targetRowId={targetRowId}
+                targetOccurrenceId={targetOccurrenceId}
+                onReady={markReady}
+                languages={languages}
+                footer={chapterNavigation}
+                sourceNote={
+                  entry.source.kind === 'demo'
+                    ? entry.source.note
+                    : `게임 자료 ${entry.source.version}.`
+                }
+              />
+            </Suspense>
           )}
           {!chapter.content && (
             <div className="text-blocks">

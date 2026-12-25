@@ -167,14 +167,44 @@
 }
 .dialogue-result-bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 14px;
+  gap: 10px 14px;
   font-size: 11px;
   color: var(--muted);
   margin: 18px 0 14px;
   scroll-margin-top: 20px;
   overflow-wrap: anywhere;
+}
+.dialogue-result-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+.top-page-controls {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 11px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.top-page-button {
+  display: inline-grid;
+  place-items: center;
+  min-width: 28px;
+  min-height: 28px;
+  padding: 4px;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  background: var(--surface);
+  color: var(--text);
+}
+.top-page-button:hover:not(:disabled) {
+  border-color: var(--accent);
+  color: var(--accent);
 }
 .dialogue-scopes {
   display: flex;
@@ -257,13 +287,15 @@
   font-family: 'Noto Serif KR', serif;
   font-size: 1em;
   white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  word-break: keep-all;
+  overflow-wrap: break-word;
 }
 .dialogue-text:hover {
   background: var(--soft);
 }
 .choice-row {
   background: var(--soft);
+  border-left: 3px solid var(--accent);
 }
 .dialogue-target {
   background: var(--soft);
@@ -390,6 +422,8 @@
   overflow-y: auto;
   overscroll-behavior: contain;
   padding: 15px 25px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
 }
 .context-row {
   padding: 19px 13px;
@@ -405,6 +439,8 @@
   font-size: 14px;
   line-height: 2;
   white-space: pre-wrap;
+  word-break: keep-all;
+  overflow-wrap: break-word;
   margin-top: 7px;
 }
 .context-row small {
@@ -440,6 +476,8 @@
 .reader-toc {
   max-height: calc(100vh - 60px);
   overflow-y: auto;
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
 }
 @media (max-width: 1000px) {
   .dialogue-row {
@@ -512,6 +550,14 @@
   .dialogue-search input {
     font-size: 11px;
   }
+  .dialogue-search .button {
+    min-height: 40px;
+    padding: 8px 14px;
+  }
+  .top-page-button {
+    min-width: 36px;
+    min-height: 36px;
+  }
   .context-dialog {
     max-height: calc(100vh - 24px);
     max-width: calc(100vw - 20px);
@@ -534,10 +580,12 @@
 .game-ruby {
   ruby-position: over;
   ruby-align: center;
-  white-space: nowrap;
+  padding: 0 2px;
 }
 .game-ruby rt {
-  font-size: 0.55em;
+  font-size: 0.58em;
   font-weight: 400;
+  line-height: 1.25;
+  color: var(--muted);
   white-space: nowrap;
 }

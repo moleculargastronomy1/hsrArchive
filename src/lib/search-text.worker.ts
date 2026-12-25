@@ -3,11 +3,12 @@ import {
   parseSearchPart,
   textMatches,
   matchesOtherText,
+  otherTextCategories,
   type OtherTextFilter,
   type SearchText,
   type SearchTextSource,
 } from './search-text';
-import { parseOtherCatalog } from './other-text';
+import { loadOtherCatalog } from './other-text';
 import { parseLocalizations } from './localization';
 import { searchableGameText } from './game-text';
 
@@ -26,7 +27,12 @@ const worker = self as unknown as {
 };
 let latest = 0;
 let loading:
-  | Promise<{ parts: SearchText[][]; sources: SearchTextSource[]; commit: string }>
+  | Promise<{
+      parts: SearchText[][];
+      otherBuckets: Record<OtherTextFilter, SearchText[]>;
+      sources: SearchTextSource[];
+      commit: string;
+    }>
   | undefined;
 let cachedQuery: string | undefined;
 let cachedFilter: OtherTextFilter | undefined;
@@ -36,7 +42,16 @@ let cachedChineseError: string | undefined;
 let chineseLoading:
   | { commit: string; controller: AbortController; rows: Promise<Map<string, string>> }
   | undefined;
-const pause = () => new Promise((resolve) => setTimeout(resolve, 0));
+
+// Fast non-clamped yield inside the worker (avoids Chromium's 4-8ms setTimeout(0) minimum).
+const yieldChannel = new MessageChannel();
+const yieldTurn = () =>
+  new Promise<void>((resolve) => {
+    yieldChannel.port1.onmessage = () => resolve();
+    yieldChannel.port2.postMessage(null);
+  });
+
+const YIELD_INTERVAL = 40000;
 
 async function loadChinese(base: string, commit: string, signal: AbortSignal) {
   const get = async (file: string) => {
@@ -54,7 +69,7 @@ async function loadChinese(base: string, commit: string, signal: AbortSignal) {
   const rows = new Map<string, string>();
   let cursor = 0;
   await Promise.all(
-    Array.from({ length: 2 }, async () => {
+    Array.from({ length: 4 }, async () => {
       while (cursor < 32) {
         const index = cursor++,
           chapterId = `part-${String(index).padStart(2, '0')}`;
@@ -90,12 +105,8 @@ async function load(base: string) {
     return response;
   };
   const manifest = parseSearchManifest(await (await get('manifest.json')).json());
-  const speakers: Record<string, { text: string; name: string }> = await get('other-catalog.json')
-    .then((r) => r.json())
-    .then((value) => {
-      const catalog = parseOtherCatalog(value);
-      return catalog.commit === manifest.commit ? catalog.speakers : {};
-    })
+  const speakers: Record<string, { text: string; name: string }> = await loadOtherCatalog(base)
+    .then((catalog) => (catalog.commit === manifest.commit ? catalog.speakers : {}))
     .catch(() => ({}));
   // Titles are optional: an unavailable or older title manifest must never hide text.
   const titles: Record<string, { title: string; text: string }> = await get('locales/manifest.json')
@@ -107,10 +118,18 @@ async function load(base: string) {
     )
     .catch(() => ({}));
   const parts: SearchText[][] = new Array(manifest.parts.length);
+  const otherBuckets: Record<OtherTextFilter, SearchText[]> = {
+    all: [],
+    loading: [],
+    npc: [],
+    interaction: [],
+    message: [],
+    mail: [],
+  };
   let cursor = 0;
   // Bound peak parsing memory and keep the text corpus outside the UI thread.
   await Promise.all(
-    Array.from({ length: 2 }, async () => {
+    Array.from({ length: 4 }, async () => {
       while (cursor < manifest.parts.length) {
         const index = cursor++,
           part = manifest.parts[index];
@@ -136,7 +155,21 @@ async function load(base: string) {
       }
     }),
   );
-  return { parts, sources: manifest.sources, commit: manifest.commit };
+  // Pre-index the 5 confirmed "기타" categories in original part order so tab switches are O(1).
+  for (const part of parts) {
+    for (const row of part) {
+      if (!row[2].length) continue;
+      if (matchesOtherText(row, manifest.sources, 'all')) {
+        otherBuckets.all.push(row);
+        for (const category of otherTextCategories) {
+          if (matchesOtherText(row, manifest.sources, category.id)) {
+            otherBuckets[category.id].push(row);
+          }
+        }
+      }
+    }
+  }
+  return { parts, otherBuckets, sources: manifest.sources, commit: manifest.commit };
 }
 
 worker.onmessage = async ({ data }) => {
@@ -151,7 +184,7 @@ worker.onmessage = async ({ data }) => {
       loading = undefined;
       throw error;
     });
-    const { parts, sources, commit } = await loading;
+    const { parts, otherBuckets, sources, commit } = await loading;
     if (latest !== token) return;
     let chineseRows: Map<string, string> | undefined;
     let chineseError: string | undefined;
@@ -177,21 +210,27 @@ worker.onmessage = async ({ data }) => {
       chineseError !== cachedChineseError
     ) {
       const terms = query.toLocaleLowerCase().trim().split(/\s+/).filter(Boolean);
-      const result: SearchText[] = [];
-      for (const part of parts) {
-        for (let start = 0; start < part.length; start += 2000) {
-          if (latest !== token) return;
-          for (let index = start; index < Math.min(start + 2000, part.length); index++)
-            if (
-              (filter === undefined || matchesOtherText(part[index], sources, filter)) &&
-              (!terms.length ||
-                textMatches(part[index], terms, sources, chineseRows?.get(part[index][0])))
-            )
-              result.push(part[index]);
-          await pause();
+      if (filter !== undefined && !terms.length && !chineseRows) {
+        // Fast path: directly reuse pre-indexed category bucket in O(1).
+        matches = otherBuckets[filter];
+      } else {
+        const result: SearchText[] = [];
+        const lists = filter !== undefined ? [otherBuckets[filter]] : parts;
+        let scanned = 0;
+        for (const list of lists) {
+          for (let index = 0; index < list.length; index++) {
+            const row = list[index];
+            if (!terms.length || textMatches(row, terms, sources, chineseRows?.get(row[0]))) {
+              result.push(row);
+            }
+            if (++scanned % YIELD_INTERVAL === 0) {
+              await yieldTurn();
+              if (latest !== token) return;
+            }
+          }
         }
+        matches = result;
       }
-      matches = result;
       cachedQuery = query;
       cachedFilter = filter;
       cachedChinese = chinese;

@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import DialogueBrowser from './DialogueBrowser';
-import { parseOtherCatalog, otherSectionPath, type OtherCatalog } from '../lib/other-text';
+import { loadOtherCatalog, otherSectionPath, type OtherCatalog } from '../lib/other-text';
 import {
   otherTextCategories,
   type OtherTextCategory,
@@ -26,20 +26,18 @@ export default function OtherTextBrowser({
   const [error, setError] = useState('');
   const [retry, setRetry] = useState(0);
   useEffect(() => {
-    const controller = new AbortController();
+    let active = true;
     setError('');
-    fetch(`${import.meta.env.BASE_URL}search/other-catalog.json`, { signal: controller.signal })
-      .then(async (response) => {
-        if (!response.ok) throw Error('카테고리를 불러오지 못했습니다.');
-        return parseOtherCatalog(await response.json());
-      })
+    loadOtherCatalog(import.meta.env.BASE_URL, retry > 0)
       .then((value) => {
-        if (!controller.signal.aborted) setCatalog(value);
+        if (active) setCatalog(value);
       })
       .catch((err) => {
-        if (!controller.signal.aborted) setError(err.message);
+        if (active) setError(err instanceof Error ? err.message : '카테고리를 불러오지 못했습니다.');
       });
-    return () => controller.abort();
+    return () => {
+      active = false;
+    };
   }, [retry]);
   const groups = catalog?.groups.filter((g) => g.kind === kind) ?? [];
   const group = groups.find((g) => g.id === groupId);

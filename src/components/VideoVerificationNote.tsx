@@ -7,34 +7,55 @@ type VideoReview = {
   status: string;
 };
 
+type VideoSummaryPayload = {
+  schema?: string;
+  chapters?: Record<string, VideoReview>;
+};
+
+let summaryPromise: Promise<VideoSummaryPayload | undefined> | undefined;
+
+function loadVideoSummary(): Promise<VideoSummaryPayload | undefined> {
+  if (!summaryPromise) {
+    const pending = fetch(`${import.meta.env.BASE_URL}video-review-summary.json`)
+      .then(async (response) => {
+        if (!response.ok) return undefined;
+        const data = (await response.json()) as VideoSummaryPayload;
+        return data.schema === 'hsr-video-review-summary.v1' ? data : undefined;
+      })
+      .catch(() => {
+        if (summaryPromise === pending) summaryPromise = undefined;
+        return undefined;
+      });
+    summaryPromise = pending;
+  }
+  return summaryPromise;
+}
+
 export default function VideoVerificationNote({ file }: { file: string }) {
   const [review, setReview] = useState<VideoReview>();
   useEffect(() => {
-    const controller = new AbortController();
+    let active = true;
     setReview(undefined);
-    fetch(`${import.meta.env.BASE_URL}video-review-summary.json`, { signal: controller.signal })
-      .then(async (response) => {
-        if (!response.ok) return;
-        const data = await response.json();
-        const item = data.chapters?.[file];
-        if (
-          data.schema === 'hsr-video-review-summary.v1' &&
-          Array.isArray(item?.videos) &&
-          item.videos.every(
-            (video: { id?: unknown; title?: unknown }) =>
-              typeof video.id === 'string' &&
-              /^[\w-]{11}$/.test(video.id) &&
-              typeof video.title === 'string',
-          ) &&
-          Number.isSafeInteger(item.captionMatches) &&
-          item.captionMatches >= 0 &&
-          typeof item.status === 'string' &&
-          !controller.signal.aborted
-        )
-          setReview(item);
-      })
-      .catch(() => {});
-    return () => controller.abort();
+    loadVideoSummary().then((data) => {
+      if (!active || !data) return;
+      const item = data.chapters?.[file];
+      if (
+        Array.isArray(item?.videos) &&
+        item.videos.every(
+          (video: { id?: unknown; title?: unknown }) =>
+            typeof video.id === 'string' &&
+            /^[\w-]{11}$/.test(video.id) &&
+            typeof video.title === 'string',
+        ) &&
+        Number.isSafeInteger(item.captionMatches) &&
+        item.captionMatches >= 0 &&
+        typeof item.status === 'string'
+      )
+        setReview(item);
+    });
+    return () => {
+      active = false;
+    };
   }, [file]);
   if (!review?.videos.length) return null;
   return (

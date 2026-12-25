@@ -1,13 +1,14 @@
 import { useEffect, useState } from 'react';
 import bundledStatus from '../../public/content-update.json';
-import { parseContentUpdateStatus } from '../lib/content-update';
+import { parseContentUpdateStatus, type ContentUpdateStatus } from '../lib/content-update';
 
-export default function useContentUpdateStatus() {
-  const [status, setStatus] = useState(() => parseContentUpdateStatus(bundledStatus));
-  useEffect(() => {
-    const controller = new AbortController();
-    fetch(`${import.meta.env.BASE_URL}content-update.json`, {
-      signal: controller.signal,
+let cachedStatus: ContentUpdateStatus | undefined;
+let statusPromise: Promise<ContentUpdateStatus | undefined> | undefined;
+
+function loadContentUpdateStatus(): Promise<ContentUpdateStatus | undefined> {
+  if (cachedStatus) return Promise.resolve(cachedStatus);
+  if (!statusPromise) {
+    const pending = fetch(`${import.meta.env.BASE_URL}content-update.json`, {
       cache: 'no-cache',
     })
       .then((response) => {
@@ -16,10 +17,34 @@ export default function useContentUpdateStatus() {
       })
       .then((data: unknown) => {
         const next = parseContentUpdateStatus(data);
-        if (next) setStatus(next);
+        if (next) cachedStatus = next;
+        return next;
       })
-      .catch(() => {});
-    return () => controller.abort();
+      .catch(() => {
+        if (statusPromise === pending) statusPromise = undefined;
+        return undefined;
+      });
+    statusPromise = pending;
+  }
+  return statusPromise;
+}
+
+export default function useContentUpdateStatus() {
+  const [status, setStatus] = useState(
+    () => cachedStatus ?? parseContentUpdateStatus(bundledStatus),
+  );
+  useEffect(() => {
+    if (cachedStatus) {
+      setStatus(cachedStatus);
+      return;
+    }
+    let active = true;
+    loadContentUpdateStatus().then((next) => {
+      if (active && next) setStatus(next);
+    });
+    return () => {
+      active = false;
+    };
   }, []);
   return status;
 }

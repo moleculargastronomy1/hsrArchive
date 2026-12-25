@@ -42,6 +42,17 @@ export interface DialogueRow {
   wikiLegacy?: { id: string; title: string };
 }
 
+const WIKI_MISSION_ID_PATTERN = /^(?:(?:quest|bwiki-page)-\d+|wiki-mission-[a-f0-9]{24})$/;
+const DIALOGUE_KEYS = ['id', 'entryId', 'chapterId', 'mission', 'scene', 'speaker', 'text'] as const;
+const LINK_KEYS = [
+  'nextIds',
+  'replyToIds',
+  'bwikiNextIds',
+  'bwikiReplyToIds',
+  'videoNextIds',
+  'videoReplyToIds',
+] as const;
+
 export function isDialogueRows(value: unknown): value is DialogueRow[] {
   return (
     Array.isArray(value) &&
@@ -49,9 +60,7 @@ export function isDialogueRows(value: unknown): value is DialogueRow[] {
       (row) =>
         row &&
         typeof row === 'object' &&
-        ['id', 'entryId', 'chapterId', 'mission', 'scene', 'speaker', 'text'].every(
-          (key) => typeof row[key] === 'string',
-        ) &&
+        DIALOGUE_KEYS.every((key) => typeof row[key] === 'string') &&
         ['dialogue', 'choice', 'narration'].includes(row.type) &&
         (row.variant === undefined || typeof row.variant === 'string') &&
         (row.flowStatus === undefined || ['verified', 'review'].includes(row.flowStatus)) &&
@@ -67,18 +76,11 @@ export function isDialogueRows(value: unknown): value is DialogueRow[] {
         (row.bwikiPage === undefined || typeof row.bwikiPage === 'string') &&
         (row.bwikiMissionId === undefined ||
           (typeof row.bwikiMissionId === 'string' &&
-            /^(?:(?:quest|bwiki-page)-\d+|wiki-mission-[a-f0-9]{24})$/.test(row.bwikiMissionId))) &&
+            WIKI_MISSION_ID_PATTERN.test(row.bwikiMissionId))) &&
         (row.bwikiMission === undefined || typeof row.bwikiMission === 'string') &&
         (row.bwikiRevision === undefined ||
           (Number.isSafeInteger(row.bwikiRevision) && row.bwikiRevision > 0)) &&
-        [
-          'nextIds',
-          'replyToIds',
-          'bwikiNextIds',
-          'bwikiReplyToIds',
-          'videoNextIds',
-          'videoReplyToIds',
-        ].every(
+        LINK_KEYS.every(
           (key) =>
             row[key] === undefined ||
             (Array.isArray(row[key]) && row[key].every((id: unknown) => typeof id === 'string')),

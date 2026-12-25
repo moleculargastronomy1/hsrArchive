@@ -1,5 +1,41 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import type { SearchText, SearchTextSource, OtherTextFilter } from '../lib/search-text';
+
+interface WorkerResponse {
+  token: number;
+  count?: number;
+  rows?: SearchText[];
+  sources?: SearchTextSource[];
+  commit?: string;
+  error?: string;
+  chineseError?: string;
+}
+
+// Keep a single persistent worker across route/tab switches so the 400k-row corpus
+// and pre-indexed "기타" buckets stay warm in memory instead of reloading on every tab change.
+let sharedWorker: Worker | undefined;
+let globalToken = 0;
+let activeHandler: ((data: WorkerResponse) => void) | undefined;
+let activeErrorHandler: (() => void) | undefined;
+
+function ensureWorker(): Worker {
+  if (!sharedWorker) {
+    const worker = new Worker(new URL('../lib/search-text.worker.ts', import.meta.url), {
+      type: 'module',
+    });
+    worker.onmessage = ({ data }) => {
+      activeHandler?.(data);
+    };
+    worker.onerror = () => {
+      const errHandler = activeErrorHandler;
+      worker.terminate();
+      if (sharedWorker === worker) sharedWorker = undefined;
+      errHandler?.();
+    };
+    sharedWorker = worker;
+  }
+  return sharedWorker;
+}
 
 export function useSearchText(
   enabled: boolean,
@@ -9,8 +45,6 @@ export function useSearchText(
   filter?: OtherTextFilter,
   chinese = false,
 ) {
-  const worker = useRef<Worker | undefined>(undefined);
-  const sequence = useRef(0);
   const [retry, setRetry] = useState(0);
   const [result, setResult] = useState<{
     query: string;
@@ -25,59 +59,43 @@ export function useSearchText(
     chinese: boolean;
     chineseError?: string;
   }>();
-  useEffect(
-    () => () => {
-      worker.current?.terminate();
-      worker.current = undefined;
-    },
-    [],
-  );
   useEffect(() => {
-    if (!enabled) {
-      if (!chinese) {
-        worker.current?.terminate();
-        worker.current = undefined;
-      }
-      return;
-    }
-    const token = ++sequence.current;
+    if (!enabled) return;
+    const token = ++globalToken;
+    const onMessage = (data: WorkerResponse) => {
+      if (data.token === token)
+        setResult({
+          query,
+          offset,
+          limit,
+          count: data.count ?? 0,
+          rows: data.rows ?? [],
+          sources: data.sources,
+          commit: data.commit,
+          error: data.error,
+          filter,
+          chinese,
+          chineseError: data.chineseError,
+        });
+    };
+    const onError = () => {
+      if (token === globalToken)
+        setResult({
+          query,
+          offset,
+          limit,
+          count: 0,
+          rows: [],
+          error: '기타 텍스트 검색을 시작하지 못했습니다.',
+          filter,
+          chinese,
+        });
+    };
+    activeHandler = onMessage;
+    activeErrorHandler = onError;
     try {
-      worker.current ??= new Worker(new URL('../lib/search-text.worker.ts', import.meta.url), {
-        type: 'module',
-      });
-      const current = worker.current;
-      current.onmessage = ({ data }) => {
-        if (data.token === sequence.current)
-          setResult({
-            query,
-            offset,
-            limit,
-            count: data.count ?? 0,
-            rows: data.rows ?? [],
-            sources: data.sources,
-            commit: data.commit,
-            error: data.error,
-            filter,
-            chinese,
-            chineseError: data.chineseError,
-          });
-      };
-      current.onerror = () => {
-        if (token === sequence.current)
-          setResult({
-            query,
-            offset,
-            limit,
-            count: 0,
-            rows: [],
-            error: '기타 텍스트 검색을 시작하지 못했습니다.',
-            filter,
-            chinese,
-          });
-        current.terminate();
-        worker.current = undefined;
-      };
-      current.postMessage({
+      const worker = ensureWorker();
+      worker.postMessage({
         token,
         base: new URL(import.meta.env.BASE_URL, location.href).href,
         query,
@@ -87,19 +105,11 @@ export function useSearchText(
         chinese,
       });
     } catch {
-      setResult({
-        query,
-        offset,
-        limit,
-        count: 0,
-        rows: [],
-        error: '기타 텍스트 검색을 시작하지 못했습니다.',
-        filter,
-        chinese,
-      });
+      onError();
     }
     return () => {
-      sequence.current++;
+      if (activeHandler === onMessage) activeHandler = undefined;
+      if (activeErrorHandler === onError) activeErrorHandler = undefined;
     };
   }, [enabled, query, offset, limit, filter, chinese, retry]);
   const sameQuery =

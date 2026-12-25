@@ -141,7 +141,26 @@
 .app .topbar-location > span {
   font-size: 12px;
 }
-.home-page .global-search {
+.sidebar-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.sidebar-close {
+  display: none;
+  flex-shrink: 0;
+  color: #b6c0d1;
+}
+.sidebar-close:hover {
+  color: #f0f2f7;
+  background: #1b273b;
+}
+.home-page .global-search,
+.search-page .global-search {
+  display: none;
+}
+.mobile-home-resume {
   display: none;
 }
 .app .main-content {
@@ -573,6 +592,44 @@
   }
 }
 @media (max-width: 1000px) {
+  .sidebar-close {
+    display: inline-grid;
+    place-items: center;
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .mobile-home-resume {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 13px 15px;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    background: var(--surface);
+    color: var(--text);
+  }
+  .mobile-home-resume > svg:first-child {
+    color: var(--accent);
+    flex-shrink: 0;
+  }
+  .mobile-home-resume > span {
+    flex: 1;
+    min-width: 0;
+  }
+  .mobile-home-resume small {
+    display: block;
+    font-size: 11px;
+    color: var(--muted);
+  }
+  .mobile-home-resume strong {
+    display: block;
+    font-size: 13px;
+    font-weight: 600;
+    line-height: 1.5;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
   .home-categories {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
@@ -604,6 +661,15 @@
   }
 }
 @media (max-width: 760px) {
+  .app .card-footer .icon-button {
+    min-width: 40px;
+    width: 40px;
+    height: 40px;
+  }
+  .app .mobile-menu {
+    min-width: 40px;
+    min-height: 40px;
+  }
   .app .main-content {
     padding: 30px 22px 32px;
   }

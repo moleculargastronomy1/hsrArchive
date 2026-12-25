@@ -37,14 +37,9 @@ html {
 .theme-switch button:hover {
   color: var(--text);
 }
-.theme-switch img {
+.theme-switch svg {
   display: block;
   flex-shrink: 0;
-  object-fit: contain;
-}
-:root[data-theme='light'] .theme-switch img {
-  filter: brightness(0);
-  opacity: 0.8;
 }
 .app .global-search {
   min-width: 0;
@@ -245,10 +240,37 @@ html {
 .app .chapter-list > a > span {
   min-width: 0;
 }
+.chapter-filter {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--muted);
+}
+.chapter-filter input {
+  flex: 1;
+  min-width: 0;
+  border: 0;
+  background: none;
+  color: var(--text);
+  font-size: 13px;
+  outline: none;
+}
+.chapter-filter-empty {
+  padding: 28px 16px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+}
 .app .chapter-list strong {
   font-size: 14px;
   line-height: 1.8;
-  overflow-wrap: anywhere;
+  word-break: keep-all;
+  overflow-wrap: break-word;
 }
 .app .chapter-list small {
   font-size: 12px;
@@ -273,6 +295,59 @@ html {
   grid-template-columns: 190px minmax(0, 1fr);
   gap: 28px;
 }
+.app .reader-layout.toc-collapsed {
+  grid-template-columns: minmax(0, 1fr);
+}
+.app .reader-layout.toc-collapsed > .reader-toc {
+  display: none;
+}
+.toc-collapse-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  font-size: 12px;
+  color: var(--muted);
+  white-space: nowrap;
+}
+.toc-collapse-btn:hover {
+  color: var(--text);
+}
+.mobile-toc-toggle {
+  display: none;
+  width: 100%;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 11px 14px;
+  border: 1px solid var(--line);
+  border-radius: 5px;
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 500;
+  text-align: left;
+}
+.mobile-toc-toggle > span {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.mobile-toc-toggle > svg {
+  transition: transform 0.15s ease;
+}
+.mobile-toc-toggle[aria-expanded='true'] > svg {
+  transform: rotate(180deg);
+}
+.app .codex-index nav {
+  scrollbar-width: thin;
+  scrollbar-color: var(--line) transparent;
+}
+.app .reader-toc-body {
+  display: contents;
+}
 .app .reader-toc {
   top: 24px;
 }
@@ -284,11 +359,11 @@ html {
   line-height: 1.8;
   margin: 10px 0 18px;
 }
-.app .reader-toc > a {
+.app .reader-toc-body > a {
   font-size: 12px;
   padding: 10px;
 }
-.app .reader-toc > a > span {
+.app .reader-toc-body > a > span {
   font-size: 10px;
 }
 .app .reader-article {
@@ -532,7 +607,42 @@ html {
   .app .reader-layout {
     display: block;
   }
-  .app .reader-toc > a {
+  .toc-collapse-btn,
+  .toc-collapse-divider {
+    display: none;
+  }
+  .app .reader-layout.toc-collapsed > .reader-toc {
+    display: block;
+  }
+  .app .reader-toc {
+    position: static;
+    max-height: none;
+    overflow: visible;
+    padding: 0;
+    margin-bottom: 16px;
+    border: 0;
+    background: none;
+  }
+  .app .reader-toc .mobile-toc-toggle {
+    display: flex;
+    min-height: 44px;
+  }
+  .app .reader-toc .reader-toc-body {
+    display: none;
+    margin-top: 8px;
+    padding: 10px;
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    background: var(--surface);
+    max-height: 260px;
+    overflow-y: auto;
+    scrollbar-width: thin;
+    scrollbar-color: var(--line) transparent;
+  }
+  .app .reader-toc.mobile-open .reader-toc-body {
+    display: block;
+  }
+  .app .reader-toc-body > a {
     font-size: 11px;
   }
   .app .topbar-location {
@@ -548,20 +658,35 @@ html {
   .app .codex-cover {
     display: none;
   }
+  .app .codex-index .mobile-toc-toggle {
+    display: flex;
+    min-height: 44px;
+  }
+  .app .codex-index .codex-index-body {
+    display: none;
+    margin-top: 10px;
+  }
+  .app .codex-index.mobile-open .codex-index-body {
+    display: block;
+  }
   .app .codex-index nav {
-    max-height: 150px;
+    max-height: 220px;
   }
   .app .reader-toc {
-    max-height: 150px;
-    margin-bottom: 20px;
-    padding-bottom: 10px;
+    max-height: none;
+    margin-bottom: 16px;
+    padding-bottom: 0;
   }
   .app .reader-toc h2 {
     margin: 0 0 10px;
     font-size: 13px;
   }
-  .app .reader-toc > a {
+  .app .reader-toc-body > a {
     padding: 7px;
+  }
+  .archive-view-switch button {
+    width: 38px;
+    min-height: 38px;
   }
   .app .topbar {
     height: 58px;
@@ -578,9 +703,9 @@ html {
     padding: 2px;
   }
   .theme-switch button {
-    padding: 7px;
-    min-width: 30px;
-    min-height: 32px;
+    padding: 8px 10px;
+    min-width: 40px;
+    min-height: 40px;
   }
   .theme-switch button span {
     display: none;

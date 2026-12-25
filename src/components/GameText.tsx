@@ -1,5 +1,5 @@
 import { Fragment } from 'react';
-import { parseGameText } from '../lib/game-text';
+import { parseGameText, normalizeDisplayText } from '../lib/game-text';
 
 function Highlight({ text, query }: { text: string; query: string }) {
   const terms = query.trim().split(/\s+/).filter(Boolean);
@@ -24,7 +24,7 @@ function Highlight({ text, query }: { text: string; query: string }) {
 export default function GameText({ text, query = '' }: { text: string; query?: string }) {
   return (
     <>
-      {parseGameText(text).map((part, index) =>
+      {parseGameText(normalizeDisplayText(text)).map((part, index) =>
         part.ruby === undefined ? (
           <Fragment key={index}>
             <Highlight text={part.text} query={query} />

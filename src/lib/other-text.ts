@@ -54,6 +54,24 @@ export function parseOtherCatalog(value: unknown): OtherCatalog {
     throw Error('기타 분류의 자료 형식을 확인해 주세요.');
   return data;
 }
+let catalogCache: { url: string; promise: Promise<OtherCatalog> } | undefined;
+
+export function loadOtherCatalog(baseUrl: string, force = false): Promise<OtherCatalog> {
+  const url = `${baseUrl}search/other-catalog.json`;
+  if (!force && catalogCache?.url === url) return catalogCache.promise;
+  const promise = fetch(url)
+    .then(async (response) => {
+      if (!response.ok) throw Error('카테고리를 불러오지 못했습니다.');
+      return parseOtherCatalog(await response.json());
+    })
+    .catch((error) => {
+      if (catalogCache?.promise === promise) catalogCache = undefined;
+      throw error;
+    });
+  catalogCache = { url, promise };
+  return promise;
+}
+
 export function otherSectionPath(
   kind: OtherTextCategory,
   group?: string,
