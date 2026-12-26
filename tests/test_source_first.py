@@ -307,6 +307,9 @@ class SourceFirstTests(unittest.TestCase):
                 s.audit_chapter(*args, cache=(work, {'policyHash': 'changed'}))
                 self.assertEqual(changed.call_count, 2)
 
+    def test_source_first_wiki_title_strips_unbreak_tags(self):
+        self.assertEqual(s.b.wiki_title('<unbreak>24</unbreak>帧的生命'), '24帧的生命')
+
 
 if __name__ == '__main__':
     unittest.main()

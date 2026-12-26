@@ -40,13 +40,13 @@ def discover(root, raw, plan_path):
             if chapter['content']['rows'] > 1 and not chapter.get('bwikiManaged'):
                 continue
             source = chapters[identity]
-            title = chinese.get(str(source.get('ChapterName', {}).get('Hash')), '')
+            title = bwiki.wiki_title(chinese.get(str(source.get('ChapterName', {}).get('Hash')), ''))
             groups, missing = defaultdict(list), []
             for mission in missions:
                 if mission.get('ChapterID') != identity or mission.get('Type') != 'Main':
                     continue
                 key = str(mission.get('Name', {}).get('Hash'))
-                cn, kr = chinese.get(key), korean.get(key)
+                cn, kr = bwiki.wiki_title(chinese.get(key, '')), korean.get(key)
                 if cn and kr:
                     groups[cn].append({'id': mission['MainMissionID'], 'title': bwiki._localizations.plain(kr)})
                 else:
@@ -301,12 +301,12 @@ def publish(root, raw, plan_path, manifest_path, previous_root, revalidate_exist
     official_missions = {row['MainMissionID']: row for row in missions if row}
     for record in discovery['chapters']:
         chapter = official_chapters.get(record['id'])
-        if not chapter or chinese.get(str(chapter.get('ChapterName', {}).get('Hash')), '') != record['title']:
+        if not chapter or bwiki.wiki_title(chinese.get(str(chapter.get('ChapterName', {}).get('Hash')), '')) != record['title']:
             raise ValueError('Unverified BWIKI chapter ownership')
         for group in record['groups']:
             for identity in group['missionIds']:
                 mission = official_missions.get(identity)
-                if not mission or mission.get('ChapterID') != record['id'] or chinese.get(str(mission.get('Name', {}).get('Hash'))) != group['title']:
+                if not mission or mission.get('ChapterID') != record['id'] or bwiki.wiki_title(chinese.get(str(mission.get('Name', {}).get('Hash')), '')) != group['title']:
                     raise ValueError('Unverified BWIKI mission group')
     previous_path = previous_root / 'public/bwiki-provenance.json'
     previous = json.loads(previous_path.read_bytes()) if previous_path.exists() else {}

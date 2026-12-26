@@ -60,6 +60,7 @@ interface DialogueDocument {
 
 const SAFE_DIALOGUE_FILE =
   /^(?:content\/[a-zA-Z0-9_-]+|search\/other\/other-(?:npc|interaction|message|mail|loading)-p\d+--s[a-f0-9]{16})\.json$/;
+const SLIM_CHAPTER_FILE = /^content\/(?!search-index\.json$|(?:codex|books)-)([a-zA-Z0-9_-]+\.json)$/;
 const DOCUMENT_CACHE_MAX = 10;
 const documentCache = new Map<string, DialogueDocument>();
 
@@ -100,6 +101,36 @@ async function loadDialogueDocument(
     } catch (error) {
       if (signal.aborted) throw error;
       // Fall back to the raw search-index.json if the compact asset is unavailable.
+    }
+  }
+
+  const slimMatch = !expectedHash ? file.match(SLIM_CHAPTER_FILE) : null;
+  if (slimMatch) {
+    try {
+      const slimRes = await fetch(`${import.meta.env.BASE_URL}assets/chapters/${slimMatch[1]}`, {
+        signal,
+      });
+      if (slimRes.ok) {
+        const data = (await slimRes.json()) as {
+          schema?: unknown;
+          rows?: unknown;
+          wikiReading?: unknown;
+          executionReading?: unknown;
+        };
+        if (
+          data.schema === 'hsr-dialogue.v1' &&
+          isDialogueRows(data.rows) &&
+          (data.wikiReading === undefined || isWikiReading(data.wikiReading, data.rows))
+        ) {
+          return rememberDocument(cacheKey, {
+            rows: data.rows,
+            wikiReading: data.wikiReading,
+          });
+        }
+      }
+    } catch (error) {
+      if (signal.aborted) throw error;
+      // Fall back to the original content JSON if the display asset is unavailable.
     }
   }
 

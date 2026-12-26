@@ -100,10 +100,10 @@ def catalog(root, raw, plan_path):
             members = [m for m in missions if identity is not None and m.get('Type') in ['Main', 'Gap'] and m.get('ChapterID') == identity]
             used.update(m['MainMissionID'] for m in members)
             records.append({'id': identity, 'entryId': entry['id'], 'chapterId': chapter['id'],
-                            'title': chapter['title'], 'chineseTitle': cn.get(str((source or {}).get('ChapterName', {}).get('Hash')), ''),
+                            'title': chapter['title'], 'chineseTitle': b.wiki_title(cn.get(str((source or {}).get('ChapterName', {}).get('Hash')), '')),
                             'file': chapter['content']['file'],
                             'missions': [{'id': m['MainMissionID'], 'title': b._localizations.plain(kr.get(str(m.get('Name', {}).get('Hash')), '')),
-                                          'chineseTitle': cn.get(str(m.get('Name', {}).get('Hash')), ''),
+                                          'chineseTitle': b.wiki_title(cn.get(str(m.get('Name', {}).get('Hash')), '')),
                                           'takeOperation': m.get('TakeOperation'), 'takeConditions': m.get('TakeParam', []),
                                           'beginOperation': m.get('BeginOperation'), 'beginConditions': m.get('BeginParam', [])} for m in members]})
     requests, missing = b.mission_requests(missions, cn, kr, used, group_types=('Main', 'Gap'))

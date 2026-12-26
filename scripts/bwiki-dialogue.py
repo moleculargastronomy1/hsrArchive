@@ -17,6 +17,14 @@ _localizations = module_from_spec(_spec)
 _spec.loader.exec_module(_localizations)
 
 
+def wiki_title(value, language='zh-CN'):
+    if not value:
+        return ''
+    cleaned = _localizations.plain(value, language)
+    cleaned = re.sub(r'\{RUBY_B#[^}]*\}(.*?)\{RUBY_E#\}', r'\1', cleaned, flags=re.S)
+    return re.sub(r'\s+', ' ', cleaned).strip()
+
+
 def write(path, value, pretty=False):
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(path.suffix + '.tmp')
@@ -100,7 +108,7 @@ def mission_requests(missions, chinese, korean, used, group_types=('Main',)):
     missing = []
     for mission in missions:
         identity = mission.get('MainMissionID')
-        title = chinese.get(str(mission.get('Name', {}).get('Hash')), '').strip()
+        title = wiki_title(chinese.get(str(mission.get('Name', {}).get('Hash')), ''))
         if title:
             titles[title].append(mission)
         elif identity in used:
@@ -792,7 +800,7 @@ def align(root, raw, plan_path, manifest_path, previous_root=None):
     title_ids = defaultdict(list)
     for row in mission_rows:
         if row:
-            title = chinese.get(str(row.get('Name', {}).get('Hash')), '')
+            title = wiki_title(chinese.get(str(row.get('Name', {}).get('Hash')), ''))
             if title:
                 title_ids[normalized(title)].append('quest-' + str(row['MainMissionID']))
     manifest = json.loads(manifest_path.read_bytes())

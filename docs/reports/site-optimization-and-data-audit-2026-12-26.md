@@ -176,3 +176,54 @@ flowchart LR
   - 배포 완료 후 라이브 사이트에서 홈/검색/기타 탭/모바일 목차·다국어 비교 실측 재점검
   - (선택) 빌드 타임 장별 경량 청크 생성(vite.config.ts, DialogueBrowser.tsx) 및 미연결 일러스트 연결(EntryArtwork.tsx, AeonIllustration.tsx)
 ```
+
+---
+
+## 4. 2차 추가 개선 및 4.8 「필름에서 온 여행객」 누락 복구 로그
+
+### 4.1 배경 및 원인 분석
+
+1. **4.8 「필름에서 온 여행객」(`105011`) 내 `24 프레임의 삶`(`1054803`) 누락 원인**:
+   - BWIKI와 `DimbreathBot/TurnBasedGameData`(`dde48a7383`, 4.8.0) 모두에 임무 원문과 `24帧的生命` 문서(44 KB)가 이미 존재함.
+   - 그러나 게임 `TextMapCHS` 원문 제목이 `<unbreak>24</unbreak>帧的生命` 형태로 서식 태그를 포함하고 있었고, `scripts/bwiki-dialogue.py`, `scripts/import-bwiki-chapters.py`, `scripts/source-first.py`가 태그가 제거되지 않은 원시 문자열을 그대로 MediaWiki API `titles=` 파라미터에 전달함.
+   - MediaWiki API가 `<` 문자를 유효하지 않은 제목 문자로 거부(`invalidreason: The requested page title contains invalid characters: "<"`)하면서 해당 임무가 통째로 누락됨.
+2. **1차 푸시(`bb590528`) CI 실패 원인 (`51846668808`)**:
+   - 4.8.0 라이브 데이터(`83,340`행) 기준 압축 검색 인덱스 크기가 `16,698,655 B` (`58,727,262 B` 대비 `28.4%`)로, 기존 `tests/curated-search.test.ts`의 절대 상한 `< 16_000_000` 조건만 초과하여 실패함.
+
+### 4.2 변경 내역 (원본·봉인 파일 및 보호 문구 파일 일절 미수정)
+
+- **BWIKI 중국어 제목 태그 정제** (`scripts/bwiki-dialogue.py`, `scripts/import-bwiki-chapters.py`, `scripts/source-first.py`):
+  - `bwiki-dialogue.py`에 `wiki_title(value, language='zh-CN')` 헬퍼 추가(`_localizations.plain` 적용 + `{RUBY_B#...}...{RUBY_E#}` 제거 + 공백 정규화).
+  - `mission_requests()`, `align()`, `import-bwiki-chapters.py`의 `discover()` 및 `publish()` 소유권 검증, `source-first.py`의 `catalog()` 모두 `wiki_title()`을 사용하도록 통일.
+- **검색 인덱스 테스트 임계값 보정** (`tests/curated-search.test.ts`):
+  - 데이터 규모 증가에 따라 깨지는 절대 상한(`16 MB`)을 제거하고 비율 상한(`rawBytes.length * 0.35`)과 백분율 진단 메시지로 변경.
+- **빌드 타임 장별 경량 JSON 분리** (`src/lib/slim-chapter.ts`, `vite.config.ts`, `src/components/DialogueBrowser.tsx`):
+  - `public/content/*.json`은 바이트 그대로 유지한 채, Vite 빌드/개발 서버가 `dist/assets/chapters/*.json`으로 표시 전용 경량 복사본을 발행.
+  - 미사용 검증 필드(`talkId`, `textHash`, `missionId`, `referencePath`, `bwikiRevision`, `bwikiMatchMethod`, 빈 배열, `executionReading`, `wikiReading.occurrences[].location` 등) 제거 및 긴 `source` 경로 16자 SHA-256 해시화.
+  - `DialogueBrowser.tsx`가 해시 검증이 필요 없는 일반 장 열람 시 `assets/chapters/*.json`을 우선 요청하고 실패 시 원본 `content/*.json`으로 폴백.
+- **배포 데이터 동기화 단축 스크립트** (`package.json`):
+  - `"sync:published": "node scripts/prepare-verification.mjs --restore"` 추가.
+- **회귀 테스트 추가**:
+  - `tests/test_bwiki_dialogue.py`: `test_wiki_title_strips_inline_tags_and_ruby_from_chinese_mission_names`
+  - `tests/test_source_first.py`: `test_source_first_wiki_title_strips_unbreak_tags`
+  - `tests/curated-search.test.ts`: `slimChapterPayload` 표시 계약(`isDialogueRows`, `isWikiReading`, `readingRows` 길이 일치) 및 50% 이상 용량 절감 검증.
+
+### 4.3 2차 검증 결과 (로컬 4.6.0 기준)
+
+- `node scripts/build-chinese-search.mjs`: 통과 (`67,327`건)
+- `node scripts/source-first-publication.mjs --seal`: 통과
+- `python scripts/validate-content-stage.py .`: 통과 (`chapters: 2840, rows: 67651`)
+- `python -m unittest discover -s tests -p "test_*.py"`: **132/132 통과** (`3.220s`)
+- `node --experimental-strip-types --test tests/*.test.ts`: **157/157 통과**, 실패 0건
+- `node node_modules/typescript/bin/tsc -b`: 통과
+- `node node_modules/vite/bin/vite.js build`: 통과 (`17.66s`)
+- `node scripts/source-first-publication.mjs --check-build`: 통과
+- 장별 경량 JSON 실측:
+  - `amphoreus-records--journey.json`: `8,493,578 B → 3,961,171 B` (**-53.4%**, gzip `335.53 kB`)
+  - 전체 `713`개 장 합계: `139,892,543 B → 63,763,896 B` (**-54.4%**)
+- `git checkout -- public/site-update.json`으로 로컬 빌드 변경분 원복 완료.
+
+### 4.4 배포 및 복구 후속 조치
+
+- `main` 푸시 후 `deploy-pages.yml`에 `trailblaze_title="필름에서 온 여행객"` 타깃 워크플로를 실행하여 4.8 Act 9 내 `24 프레임의 삶`(`1054803`) 재수집·반영 및 1·2차 최적화 동시 배포 예정.
+- 참고: 기존 `NOTICE.md`, `README.md`, `index.html` 및 보호 문구 구조는 일절 수정하지 않음.

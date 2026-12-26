@@ -12,6 +12,7 @@
     "update:videos": "node scripts/update-official-videos.mjs",
     "update:content": "node scripts/update-content.mjs",
     "verify:trailblaze": "node scripts/source-first.mjs",
+    "sync:published": "node scripts/prepare-verification.mjs --restore",
     "export:bwiki-comparison": "node --experimental-strip-types scripts/export-bwiki-comparison.ts"
   },
   "dependencies": {

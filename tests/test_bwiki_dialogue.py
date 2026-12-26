@@ -391,6 +391,20 @@ class BwikiDialogueTest(unittest.TestCase):
             result = json.loads((root / 'public/content/entry--chapter.json').read_bytes())
             self.assertEqual(result['bwiki']['cachedRows'], 0)
 
+    def test_wiki_title_strips_inline_tags_and_ruby_from_chinese_mission_names(self):
+        self.assertEqual(bwiki.wiki_title('<unbreak>24</unbreak>帧的生命'), '24帧的生命')
+        self.assertEqual(bwiki.wiki_title('{RUBY_B#注音}标题{RUBY_E#}'), '标题')
+        self.assertEqual(bwiki.wiki_title('  <color=#fff>甲</color>\u00a0\u00a0乙  '), '甲 乙')
+        missions = [{'MainMissionID': 1054803, 'ChapterID': 105011, 'Type': 'Main', 'Name': {'Hash': 1}}]
+        requests, missing = bwiki.mission_requests(
+            missions,
+            {'1': '<unbreak>24</unbreak>帧的生命'},
+            {'1': '<unbreak>24</unbreak> 프레임의 삶'},
+            {1054803},
+        )
+        self.assertEqual(missing, [])
+        self.assertEqual(requests, [{'title': '24帧的生命', 'missionId': 1054803}])
+
 
 if __name__ == '__main__':
     unittest.main()
